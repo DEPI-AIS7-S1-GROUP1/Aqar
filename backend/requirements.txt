@@ -10,3 +10,7 @@ numpy-financial
 alembic
 sqlalchemy
 psycopg[binary]
+passlib[bcrypt]
+pyjwt
+python-multipart
+email-validator
