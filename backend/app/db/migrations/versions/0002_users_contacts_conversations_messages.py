@@ -22,7 +22,7 @@ depends_on = None
 
 ROLE_CHECK = "role IN ('customer', 'broker')"
 MESSAGE_ROLE_CHECK = "role IN ('user', 'ai', 'broker', 'system')"
-CONVERSATION_MODE_VALUES = ('search', 'compare', 'negotiate', 'followup')
+CONVERSATION_MODE_VALUES = ('AI_ACTIVE', 'HANDOFF_PENDING', 'HUMAN_ACTIVE', 'CLOSED')
 CONVERSATION_MODE_CHECK = f"mode IN {CONVERSATION_MODE_VALUES}"
 
 
