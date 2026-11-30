@@ -158,7 +158,20 @@ class FakeAgent:
 
     def run_turn(self, conversation_id: str, text: str):
         """Run a conversation turn (mock)."""
-        raise NotImplementedError("FakeAgent.run_turn")
+        from app.services.interfaces import AgentTurn
+        from app.contracts import LeadState
+        
+        # Return a minimal AgentTurn for testing
+        turn = AgentTurn()
+        turn.reply_text = "هذا رد تجريبي من الوكيل المزيف"
+        turn.card_listing_ids = []
+        turn.mode = Mode.AI_ACTIVE
+        turn.lead_state = LeadState(
+            conversation_id=conversation_id,
+            lead_id=f"lead_{conversation_id}",
+            mode=Mode.AI_ACTIVE
+        )
+        return turn
 
     def resume_after_takeover(self, conversation_id: str, broker_id: str) -> None:
         """Resume after broker takeover."""

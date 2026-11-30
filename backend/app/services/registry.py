@@ -55,12 +55,19 @@ def get_rag() -> Rag:
 
 
 def get_conversation_store() -> ConversationStore:
-    """Get conversation store implementation."""
+    """Get conversation store implementation.
+    
+    Note: The real implementation is now available via dependency injection.
+    Import get_conversation_store from app.services.conversation_store directly
+    to get the real implementation with database session.
+    """
     if os.getenv("USE_REAL_CONVERSATIONS") == "1":
-        # Real implementation would be imported here
-        # from app.services.conversation_store import RealConversationStore
-        # return RealConversationStore()
-        raise NotImplementedError("Real ConversationStore not yet implemented")
+        from app.services.conversation_store import RealConversationStore
+        from app.core.db import SessionLocal
+        # For registry-based access, create a session
+        # Note: Endpoints should use the dependency directly for proper session management
+        db = SessionLocal()
+        return RealConversationStore(db)
     return FakeConversationStore()
 
 
