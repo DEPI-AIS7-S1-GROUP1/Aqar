@@ -1,4 +1,5 @@
 """S2-M5-05 broker endpoints: leads list, lead brief, takeover, messages, release, close.
+S2-M5-06 adds GET /analytics (see app/services/analytics.py).
 
 Owner: Member 5. Services are reached only through get_xxx() / dependencies:
 conversation messages through ``get_conversation_store()``, the AI through
@@ -15,6 +16,7 @@ import logging
 from typing import Annotated
 
 from app.contracts import (
+    AnalyticsResult,
     Band,
     ChatMessage,
     ChatTurnRequest,
@@ -23,6 +25,12 @@ from app.contracts import (
     Mode,
 )
 from app.core.auth import require_role
+from app.services.analytics import (
+    AnalyticsRepo,
+    build_analytics,
+    get_analytics_repo,
+    source_name,
+)
 from app.services.broker_leads import (
     CLOSE_FROM,
     RELEASE_FROM,
@@ -43,6 +51,7 @@ router = APIRouter()
 broker_only = require_role("broker")  # one object, so tests can override it
 Broker = Annotated[dict, Depends(broker_only)]
 Leads = Annotated[BrokerLeadRepo, Depends(get_broker_lead_repo)]
+Analytics = Annotated[AnalyticsRepo, Depends(get_analytics_repo)]
 
 _NOT_FOUND = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
 
@@ -119,3 +128,9 @@ def release(lead_id: str, user: Broker, leads: Leads) -> LeadSummary:
              summary="Close the conversation")
 def close(lead_id: str, user: Broker, leads: Leads) -> LeadSummary:
     return _move(leads, lead_id, CLOSE_FROM, Mode.CLOSED, user["user_id"], "close")
+
+
+@router.get("/analytics", response_model=AnalyticsResult,
+            summary="Dashboard numbers: leads by band, top areas, top listings (cached 30 s)")
+def analytics(_: Broker, repo: Analytics) -> AnalyticsResult:
+    return build_analytics(repo, source_name())
