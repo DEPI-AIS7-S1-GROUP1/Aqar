@@ -275,6 +275,22 @@ class ChatMessage(BaseModel):
     cards: list[UnitCard] = []
 
 
+class ChatTurnRequest(BaseModel):
+    """One message typed by a customer or a broker (Appendix A, contracts-v2)."""
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class LeadSummary(BaseModel):
+    """What the /broker list shows (Appendix A, contracts-v2)."""
+    lead_id: str
+    conversation_id: str
+    score: int
+    band: Band
+    mode: Mode
+    main_interest: str | None
+    last_message_at: datetime
+
+
 # ---- calculator and affordability result models (Member 4) ----
 # S0-T3-4. Every number in these models is produced by code (calculator / affordability
 # tools), never by the LLM. Unknown = None, never 0. Use `is None` checks, not `if not x`.
