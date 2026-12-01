@@ -37,10 +37,9 @@ def get_listing_repo() -> ListingRepo:
 def get_finance() -> Finance:
     """Get finance calculator implementation."""
     if os.getenv("USE_REAL_FINANCE") == "1":
-        # Real implementation would be imported here
-        # from app.finance.service import RealFinance
-        # return RealFinance()
-        raise NotImplementedError("Real Finance not yet implemented")
+        from app.finance.service import RealFinance
+
+        return RealFinance()
     return FakeFinance()
 
 
