@@ -1,0 +1,162 @@
+[
+  {
+    "message": "معايا مليون ونص مقدم والقسط ميزيدش عن 30 ألف",
+    "model_fields": {
+      "intent": "search",
+      "areas": null,
+      "down_payment_available_egp": 17,
+      "monthly_capacity_egp": 23,
+      "budget_total_egp": null
+    },
+    "expected": {
+      "intent": "search",
+      "areas": null,
+      "down_payment_available_egp": 1500000.0,
+      "monthly_capacity_egp": 30000.0,
+      "budget_total_egp": null,
+      "timeline": null,
+      "purpose": null,
+      "unit_type": null,
+      "bedrooms_min": null
+    }
+  },
+  {
+    "message": "بدور على شقة، المقدم ٢ مليون والقسط ٢٥ ألف في التجمع",
+    "model_fields": {"intent": "search", "areas": ["new_cairo"]},
+    "expected": {
+      "intent": "search",
+      "areas": ["new_cairo"],
+      "down_payment_available_egp": 2000000.0,
+      "monthly_capacity_egp": 25000.0,
+      "budget_total_egp": null,
+      "timeline": null,
+      "purpose": null,
+      "unit_type": null,
+      "bedrooms_min": null
+    }
+  },
+  {
+    "message": "3ayez sh2a, mogdam 750 alf w 2est 20 alf",
+    "model_fields": {"intent": "search", "areas": null},
+    "expected": {
+      "intent": "search",
+      "areas": null,
+      "down_payment_available_egp": 750000.0,
+      "monthly_capacity_egp": 20000.0,
+      "budget_total_egp": null,
+      "timeline": null,
+      "purpose": null,
+      "unit_type": null,
+      "bedrooms_min": null
+    }
+  },
+  {
+    "message": "ممكن أكلم حد من فريق المبيعات؟",
+    "model_fields": {"intent": "human_request", "areas": null},
+    "expected": {
+      "intent": "human_request",
+      "areas": null,
+      "down_payment_available_egp": null,
+      "monthly_capacity_egp": null,
+      "budget_total_egp": null,
+      "timeline": null,
+      "purpose": null,
+      "unit_type": null,
+      "bedrooms_min": null
+    }
+  },
+  {
+    "message": "ممكن أعرف تفاصيل الوحدات في العاصمة؟",
+    "model_fields": {"intent": "info", "areas": ["العاصمة"]},
+    "expected": {
+      "intent": "info",
+      "areas": ["new_capital"],
+      "down_payment_available_egp": null,
+      "monthly_capacity_egp": null,
+      "budget_total_egp": null,
+      "timeline": null,
+      "purpose": null,
+      "unit_type": null,
+      "bedrooms_min": null
+    }
+  },
+  {
+    "message": "المقدم ١٫٢ مليون والقسط ٣٥ ألف",
+    "model_fields": {"intent": "search", "areas": null},
+    "expected": {
+      "intent": "search",
+      "areas": null,
+      "down_payment_available_egp": 1200000.0,
+      "monthly_capacity_egp": 35000.0,
+      "budget_total_egp": null,
+      "timeline": null,
+      "purpose": null,
+      "unit_type": null,
+      "bedrooms_min": null
+    }
+  },
+  {
+    "message": "محتاج مقدم 100 ألف ومش عارف القسط",
+    "model_fields": {"intent": "search", "areas": null},
+    "expected": {
+      "intent": "search",
+      "areas": null,
+      "down_payment_available_egp": 100000.0,
+      "monthly_capacity_egp": null,
+      "budget_total_egp": null,
+      "timeline": null,
+      "purpose": null,
+      "unit_type": null,
+      "bedrooms_min": null
+    }
+  },
+  {
+    "message": "القسط عالي عليا ومش مناسب",
+    "model_fields": {"intent": "objection", "areas": null},
+    "expected": {
+      "intent": "objection",
+      "areas": null,
+      "down_payment_available_egp": null,
+      "monthly_capacity_egp": null,
+      "budget_total_egp": null,
+      "timeline": null,
+      "purpose": null,
+      "unit_type": null,
+      "bedrooms_min": null
+    }
+  },
+  {
+    "message": "عايز أزور الوحدة الأسبوع الجاي",
+    "model_fields": {"intent": "visit_or_reserve", "areas": null},
+    "expected": {
+      "intent": "visit_or_reserve",
+      "areas": null,
+      "down_payment_available_egp": null,
+      "monthly_capacity_egp": null,
+      "budget_total_egp": null,
+      "timeline": null,
+      "purpose": null,
+      "unit_type": null,
+      "bedrooms_min": null
+    }
+  },
+  {
+    "message": "عايز شقة ٣ غرف في زايد",
+    "model_fields": {
+      "intent": "search",
+      "areas": ["sheikh_zayed"],
+      "bedrooms_min": 3
+    },
+    "expected": {
+      "intent": "search",
+      "areas": ["sheikh_zayed"],
+      "down_payment_available_egp": null,
+      "monthly_capacity_egp": null,
+      "budget_total_egp": null,
+      "timeline": null,
+      "purpose": null,
+      "unit_type": null,
+      "bedrooms_min": 3
+    }
+  }
+]
