@@ -23,8 +23,6 @@ import logging
 import math
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
-
 from app.contracts import (
     CompareRequest,
     CompareResult,
@@ -35,6 +33,7 @@ from app.contracts import (
 )
 from app.services.interfaces import Finance, ListingRepo
 from app.services.registry import get_finance, get_listing_repo
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 
 logger = logging.getLogger(__name__)
 

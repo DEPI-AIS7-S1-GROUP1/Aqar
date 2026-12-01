@@ -14,8 +14,6 @@ Privacy: no message text, brief or slot value is logged here.
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
-
 from app.contracts import (
     Band,
     ChatMessage,
@@ -36,6 +34,7 @@ from app.services.broker_leads import (
 )
 from app.services.interfaces import Agent, ConversationStore
 from app.services.registry import get_agent, get_conversation_store
+from fastapi import APIRouter, Depends, HTTPException, status
 
 logger = logging.getLogger(__name__)
 

@@ -4,9 +4,8 @@ Central router for all /api/v1 endpoints.
 Individual feature routers are registered here as they are implemented.
 """
 
-from fastapi import APIRouter
-
 from app.api.v1 import auth, broker, conversations, events, finance, listings
+from fastapi import APIRouter
 
 # Create the main v1 router
 router = APIRouter(prefix="/api/v1")
