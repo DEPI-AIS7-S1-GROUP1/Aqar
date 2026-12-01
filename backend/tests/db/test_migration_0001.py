@@ -25,6 +25,9 @@ if str(BACKEND) not in sys.path:
 from app.contracts import Listing, PaymentPlan
 
 MIGRATION = BACKEND / "app/db/migrations/versions/0001_listings_developers_payment_plans.py"
+# 0003 (Member 3) adds title, unit_type, bedrooms, image_urls, image_credit to listings.
+# The Listing contract follows the schema after both, so the contract test replays both.
+MIGRATION_0003 = BACKEND / "app/db/migrations/versions/0003_listing_photos_and_fields.py"
 
 # Columns that are in the database but not in the contract, on purpose.
 # Made nullable later by migration 0006. In 0001 they are still NOT NULL.
@@ -53,20 +56,43 @@ class _Recorder:
     def create_index(self, name, table, columns):
         self.indexes[name] = [table, *columns]
 
+    def add_column(self, table, column):
+        self.tables[table][column.name] = column
+
+    def create_check_constraint(self, *args, **kwargs):
+        pass  # constraints are checked by the live tests, not here
+
+    def execute(self, *args, **kwargs):
+        pass  # data statements do not change the column set
+
+
+def _replay(path: Path, rec: "_Recorder") -> None:
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.op = rec
+    module.upgrade()
+
 
 @pytest.fixture(scope="module")
 def recorded() -> _Recorder:
-    spec = importlib.util.spec_from_file_location("migration_0001", MIGRATION)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
     rec = _Recorder()
-    module.op = rec
-    module.upgrade()
+    _replay(MIGRATION, rec)
     return rec
 
 
 def _check_against(model, columns, helpers, keys):
     fields = {n: f for n, f in model.model_fields.items() if n not in LISTING_FIELDS_FROM_0003}
+@pytest.fixture(scope="module")
+def listings_after_0003() -> dict[str, sa.Column]:
+    rec = _Recorder()
+    _replay(MIGRATION, rec)
+    _replay(MIGRATION_0003, rec)
+    return rec.tables["listings"]
+
+
+def _check_against(model, columns: dict[str, sa.Column], helpers: set[str], keys: set[str]):
+    fields = model.model_fields
     assert set(columns) - helpers == set(fields), "columns must match the contract field by field"
     for name, info in fields.items():
         col = columns[name]
@@ -78,8 +104,8 @@ def _check_against(model, columns, helpers, keys):
         assert col.server_default is None, f"{name}: no database default (never 0 for unknown)"
 
 @NEEDS_S0_T3_4
-def test_listings_match_listing_contract(recorded):
-    _check_against(Listing, recorded.tables["listings"], LISTING_HELPERS, {"listing_id"})
+def test_listings_match_listing_contract(listings_after_0003):
+    _check_against(Listing, listings_after_0003, LISTING_HELPERS, {"listing_id"})
 
 
 @NEEDS_S0_T3_4

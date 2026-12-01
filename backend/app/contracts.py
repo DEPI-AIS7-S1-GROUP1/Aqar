@@ -165,6 +165,9 @@ from pydantic import BaseModel, Field
 
 # NOTE: optional fields default to None; never use 0 for unknown values.
 
+# contracts-v2 additions:
+MessageRole = Literal["user", "ai", "broker", "system"]
+
 class Listing(BaseModel):
     # S0-T3-4: optional for now so existing rows/examples still load.
     # TODO(S1-T2-1): make required once the listings table defines the id.
@@ -184,6 +187,7 @@ class Listing(BaseModel):
     delivery_payment_pct: float | None = None
     maintenance_pct: float | None = None
     notes: str | None = None
+    # contracts-v2 additions:
     title: str | None = None
     unit_type: str | None = None
     bedrooms: int | None = None
@@ -242,6 +246,70 @@ class ImportReport(BaseModel):
     rejected: int
     errors: list[str]                  # "row 7: price_egp missing"
     data_version: int
+
+
+class ListingPage(BaseModel):
+    """Paginated listing results with limit/offset."""
+    items: list[Listing]
+    total: int
+    limit: int
+    offset: int
+
+
+class UnitCard(BaseModel):
+    """Unit card with listing, plan, and affordability."""
+    listing: Listing
+    plan: "PlanResult | None" = None
+    affordability: "AffordabilityResult | None" = None
+
+
+class CompareRequest(BaseModel):
+    listing_ids: list[str] = Field(min_length=2, max_length=3)
+    annual_discount_rate_pct: float = Field(ge=0)
+
+
+class CompareResult(BaseModel):
+    items: list[UnitCard]
+
+
+class ChatMessage(BaseModel):
+    """Chat message with optional unit cards."""
+    message_id: str
+    role: MessageRole
+    text: str
+    created_at: datetime
+    cards: list[UnitCard] = []
+
+
+class ChatTurnRequest(BaseModel):
+    """One message typed by a customer or a broker (Appendix A, contracts-v2)."""
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class LeadSummary(BaseModel):
+    """What the /broker list shows (Appendix A, contracts-v2)."""
+    lead_id: str
+    conversation_id: str
+    score: int
+    band: Band
+    mode: Mode
+    main_interest: str | None
+    last_message_at: datetime
+
+
+class CountItem(BaseModel):
+    """One row of a top-N list: a key and how many times it was counted."""
+    key: str
+    count: int
+
+
+class AnalyticsResult(BaseModel):
+    """What GET /broker/analytics returns (Appendix A, contracts-v2)."""
+    leads_by_band: dict[str, int]      # {"hot": 3, "warm": 5, "cold": 9}
+    top_areas: list[CountItem]
+    top_listings: list[CountItem]
+    p95_latency_ms: float | None       # None = no data, never 0
+    cache_hit_rate: float | None       # None = no data, never 0
 
 
 # ---- calculator and affordability result models (Member 4) ----
