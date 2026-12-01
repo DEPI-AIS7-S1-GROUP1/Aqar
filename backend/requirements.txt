@@ -1,4 +1,5 @@
 pydantic
+pydantic-settings
 fastapi
 uvicorn
 pytest
@@ -9,3 +10,7 @@ numpy-financial
 alembic
 sqlalchemy
 psycopg[binary]
+passlib[bcrypt]
+pyjwt
+python-multipart
+email-validator

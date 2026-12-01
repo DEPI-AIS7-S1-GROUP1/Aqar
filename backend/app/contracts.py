@@ -165,6 +165,9 @@ from pydantic import BaseModel, Field
 
 # NOTE: optional fields default to None; never use 0 for unknown values.
 
+# contracts-v2 additions:
+MessageRole = Literal["user", "ai", "broker", "system"]
+
 class Listing(BaseModel):
     # S0-T3-4: optional for now so existing rows/examples still load.
     # TODO(S1-T2-1): make required once the listings table defines the id.
@@ -184,6 +187,12 @@ class Listing(BaseModel):
     delivery_payment_pct: float | None = None
     maintenance_pct: float | None = None
     notes: str | None = None
+    # contracts-v2 additions:
+    title: str | None = None
+    unit_type: str | None = None
+    bedrooms: int | None = None
+    image_urls: list[str] | None = None
+    image_credit: str | None = None
 
 class PaymentPlan(BaseModel):
     """One developer payment plan as published by the source. Extended in S0-T3-4.
@@ -231,6 +240,39 @@ class SearchQuery(BaseModel):
 class SearchResult(BaseModel):
     total: int
     results: list[Listing]
+
+
+class ListingPage(BaseModel):
+    """Paginated listing results with limit/offset."""
+    items: list[Listing]
+    total: int
+    limit: int
+    offset: int
+
+
+class UnitCard(BaseModel):
+    """Unit card with listing, plan, and affordability."""
+    listing: Listing
+    plan: "PlanResult | None" = None
+    affordability: "AffordabilityResult | None" = None
+
+
+class CompareRequest(BaseModel):
+    listing_ids: list[str] = Field(min_length=2, max_length=3)
+    annual_discount_rate_pct: float = Field(ge=0)
+
+
+class CompareResult(BaseModel):
+    items: list[UnitCard]
+
+
+class ChatMessage(BaseModel):
+    """Chat message with optional unit cards."""
+    message_id: str
+    role: MessageRole
+    text: str
+    created_at: datetime
+    cards: list[UnitCard] = []
 
 
 # ---- calculator and affordability result models (Member 4) ----
