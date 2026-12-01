@@ -10,6 +10,7 @@ numpy-financial
 alembic
 sqlalchemy
 psycopg[binary]
+openpyxl
 passlib[bcrypt]
 pyjwt
 python-multipart
