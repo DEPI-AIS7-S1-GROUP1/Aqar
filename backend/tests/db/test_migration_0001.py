@@ -32,8 +32,6 @@ MIGRATION_0003 = BACKEND / "app/db/migrations/versions/0003_listing_photos_and_f
 # Columns that are in the database but not in the contract, on purpose.
 # Made nullable later by migration 0006. In 0001 they are still NOT NULL.
 NULLABLE_SINCE_0006 = {"developer", "area_sqm", "down_payment_pct", "years", "frequency"}
-# contracts-v2 fields added by migration 0003 (tested in test_migration_0003.py).
-LISTING_FIELDS_FROM_0003 = {"title", "unit_type", "bedrooms", "image_urls", "image_credit"}
 LISTING_HELPERS = {"missing_fields", "data_version"}
 PLAN_HELPERS = {"listing_id"}          # the reference to listings (task sheet step 2)
 
@@ -90,7 +88,7 @@ def listings_after_0003() -> dict[str, sa.Column]:
 
 
 def _check_against(model, columns, helpers, keys):
-    fields = {n: f for n, f in model.model_fields.items() if n not in LISTING_FIELDS_FROM_0003}
+    fields = model.model_fields
     assert set(columns) - helpers == set(fields), "columns must match the contract field by field"
     for name, info in fields.items():
         col = columns[name]
