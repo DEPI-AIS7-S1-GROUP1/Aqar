@@ -69,7 +69,7 @@ def answer_node(state: Mapping[str, Any], *, deps: Any | None = None) -> dict[st
         content = response.get("content") if isinstance(response, Mapping) else None
         return f"{content or ''}\nالمصدر: {'، '.join(source_titles)}"
 
-    answer, updated_lead_state, used_fallback = generate_guarded(generate, lead_state)
+    answer, updated_lead_state, _used_fallback = generate_guarded(generate, lead_state)
     updated["reply_text"] = answer
     updated["lead_state"] = updated_lead_state
     return updated

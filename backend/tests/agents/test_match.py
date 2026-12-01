@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from app.agent.nodes.match import build_search_query, match_node
@@ -18,7 +18,7 @@ def _listing(listing_id: str, price: float) -> Listing:
     return Listing(
         listing_id=listing_id,
         source_url="https://example.test/unit",
-        collected_at=datetime.now(timezone.utc),
+        collected_at=datetime.now(UTC),
         collected_by="fixture",
         area="new_cairo",
         developer="developer-test",

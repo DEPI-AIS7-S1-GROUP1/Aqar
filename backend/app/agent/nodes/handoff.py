@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from langgraph.types import interrupt
@@ -59,7 +59,7 @@ def build_lead_brief(state: Mapping[str, Any]) -> LeadBrief:
     """Build a broker brief from fields already present in graph state only."""
     lead_state = state.get("lead_state")
     if not isinstance(lead_state, LeadState):
-        raise ValueError("handoff requires a LeadState")
+        raise TypeError("handoff requires a LeadState")
     slots = lead_state.slots
     confirmed = ConfirmedSlots(
         areas=slots.areas.value if slots.areas.confirmed else None,
@@ -130,7 +130,7 @@ def handoff_node(
         "mode": Mode.HANDOFF_PENDING,
         "handoff": lead_state.handoff.model_copy(update={
             "trigger": brief.trigger,
-            "at": lead_state.handoff.at or datetime.now(timezone.utc),
+            "at": lead_state.handoff.at or datetime.now(UTC),
         }),
     })
     store = lead_store if lead_store is not None else get_deps().lead_store

@@ -27,7 +27,7 @@ _SLOT_PLACEHOLDERS = {
 }
 
 
-def _format_number(value: int | float | Decimal) -> str:
+def _format_number(value: float | Decimal) -> str:
     number = Decimal(str(value))
     if number == number.to_integral_value():
         return f"{int(number):,}"

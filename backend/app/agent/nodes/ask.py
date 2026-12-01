@@ -37,9 +37,7 @@ _DIGIT_RE = re.compile(r"[0-9\u0660-\u0669\u06f0-\u06f9]")
 def _is_filled(slot: Any, *, require_collection_value: bool = False) -> bool:
     if slot is None or not slot.confirmed or slot.value is None:
         return False
-    if require_collection_value and not slot.value:
-        return False
-    return True
+    return not (require_collection_value and not slot.value)
 
 
 def select_missing_slot(slots_or_state: Slots | LeadState) -> str | None:
@@ -94,7 +92,7 @@ def generate_question(slot: str) -> str:
         ):
             return _fallback_question(slot)
         return question
-    except Exception:
+    except Exception:  # noqa: BLE001
         return _fallback_question(slot)
 
 

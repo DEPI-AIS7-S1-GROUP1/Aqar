@@ -1,11 +1,10 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
-
 from app.agent.nodes import answer, respond
 from app.agent.nodes.guard import SAFE_FALLBACK, generate_guarded, validate_response
-from app.contracts import LeadState, Listing, PaymentPlan, Slot, Slots
+from app.contracts import LeadState, Listing, Slot, Slots
 from app.rag.models import RagHit
 
 
@@ -59,7 +58,7 @@ def test_second_guard_rejection_returns_safe_fallback_and_increments_twice():
 
     def generate(retry):
         attempts.append(retry)
-        return "السعر 2500000" if not retry else "السعر 2500000"
+        return "السعر 2500000"
 
     reply, updated, fallback = generate_guarded(generate, state)
 
@@ -82,7 +81,7 @@ def test_retry_can_recover_after_one_rejection_and_counts_failure():
 def test_response_placeholder_uses_listing_repo_value():
     listing = Listing(
         listing_id="NC-014", source_url="https://example.test/unit",
-        collected_at=datetime.now(timezone.utc), collected_by="fixture", area="new_cairo",
+        collected_at=datetime.now(UTC), collected_by="fixture", area="new_cairo",
         developer="dev-test", price_egp=1_500_000, area_sqm=100,
         down_payment_pct=10, years=5, frequency="monthly",
     )

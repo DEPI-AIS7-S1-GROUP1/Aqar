@@ -7,10 +7,11 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from pydantic import ValidationError
+
 from app.agent.llm import chat
 from app.agent.normalize import load_synonyms, normalize_area, normalize_text
 from app.contracts import Failures, Intent, LeadState, SlotPatch
-from pydantic import ValidationError
 
 TOOL_NAME = "extract_slots"
 
@@ -254,7 +255,7 @@ def _messages(user_text: str, retry_error: str | None = None) -> list[dict[str, 
 
 def _response_patch(response: Any) -> SlotPatch:
     if not isinstance(response, Mapping):
-        raise ValueError("LLM response is not an object")
+        raise TypeError("LLM response is not an object")
     arguments: Any = None
     for call in response.get("tool_calls") or []:
         if call.get("name") == TOOL_NAME:
@@ -266,7 +267,7 @@ def _response_patch(response: Any) -> SlotPatch:
             raise ValueError("LLM response has no extraction tool call or JSON content")
         arguments = json.loads(content)
     if not isinstance(arguments, Mapping):
-        raise ValueError("extraction arguments are not a JSON object")
+        raise TypeError("extraction arguments are not a JSON object")
     raw = dict(arguments)
     if raw.get("intent") == "visit":
         raw["intent"] = Intent.VISIT_OR_RESERVE
@@ -294,7 +295,7 @@ def _extract_with_retry(user_text: str) -> tuple[SlotPatch, bool]:
             financial = extract_financial_values(user_text)
             patch = patch.model_copy(update=financial)
             return patch, False
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
             if attempt == 1:
                 return SlotPatch(), True
             retry_error = _safe_error_summary(error)

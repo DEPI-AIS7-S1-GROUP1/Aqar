@@ -1,7 +1,11 @@
 import pytest
-
 from app.agent.nodes import ask, router
-from app.agent.nodes.score import band_for_score, calculate_score, score_lead, score_node
+from app.agent.nodes.score import (
+    band_for_score,
+    calculate_score,
+    score_lead,
+    score_node,
+)
 from app.contracts import (
     AffordabilityEntry,
     Band,

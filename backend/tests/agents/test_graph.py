@@ -1,10 +1,9 @@
 from types import SimpleNamespace
 
-from app.agent import graph
 from app.agent.deps import get_deps
+from app.agent.graph import RealAgent
 from app.agent.nodes import ask, extract
 from app.agent.nodes.handoff import CUSTOMER_HANDOFF_MESSAGE, build_lead_brief
-from app.agent.graph import RealAgent
 from app.contracts import (
     AffordabilityResult,
     LeadBrief,
