@@ -8,12 +8,10 @@ Auth: none yet. Member 2's require_role("broker") is added at integration.
 
 import csv
 import io
+from zipfile import BadZipFile
 
 from fastapi import APIRouter, HTTPException, UploadFile
 from openpyxl import load_workbook
-
-from zipfile import BadZipFile
-
 from openpyxl.utils.exceptions import InvalidFileException
 
 from app.contracts import ImportReport
