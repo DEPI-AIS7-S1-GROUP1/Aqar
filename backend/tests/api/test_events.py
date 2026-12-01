@@ -3,8 +3,6 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.core.auth import get_current_user
 from app.db.listing_views import (
     InMemoryListingViewStore,
@@ -13,6 +11,8 @@ from app.db.listing_views import (
 )
 from app.main import app
 from app.services.registry import get_listing_repo
+from fastapi.testclient import TestClient
+
 from tests.api.test_finance import A, StubRepo
 
 USER = {"user_id": "u-123", "email": "someone@example.com", "role": "customer"}

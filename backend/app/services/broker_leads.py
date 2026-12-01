@@ -25,7 +25,7 @@ from __future__ import annotations
 import os
 import threading
 from collections.abc import Iterable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated, Protocol
 
 from fastapi import Depends
@@ -93,7 +93,7 @@ class FakeBrokerLeadRepo:
 
     @classmethod
     def seeded(cls) -> FakeBrokerLeadRepo:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         def lead(n: int, score: int, band: Band, mode: Mode, interest: str | None):
             return LeadSummary(lead_id=f"lead_demo{n}", conversation_id=f"conv_demo{n}",

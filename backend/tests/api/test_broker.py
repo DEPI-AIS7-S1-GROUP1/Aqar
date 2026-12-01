@@ -4,17 +4,16 @@ Auth, the conversation store and the agent are replaced through dependency overr
 All data is synthetic: no names, no phones.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.api.v1.broker import broker_only
 from app.contracts import Band, ChatMessage, LeadBrief, LeadSummary, Mode
 from app.main import app
 from app.services.broker_leads import FakeBrokerLeadRepo, get_broker_lead_repo
 from app.services.registry import get_agent, get_conversation_store
+from fastapi.testclient import TestClient
 
 BROKER = {"user_id": "broker_1", "email": "b@example.test", "role": "broker"}
 
@@ -23,7 +22,7 @@ def _lead(n: int, score: int, band: Band, mode: Mode, minute: int = 0) -> LeadSu
     return LeadSummary(
         lead_id=f"lead_{n}", conversation_id=f"conv_{n}", score=score, band=band, mode=mode,
         main_interest=None,
-        last_message_at=datetime(2026, 12, 1, 10, minute, tzinfo=timezone.utc))
+        last_message_at=datetime(2026, 12, 1, 10, minute, tzinfo=UTC))
 
 
 @pytest.fixture
@@ -41,7 +40,7 @@ def env():
     agent, store = Mock(), Mock()
     store.add_message.side_effect = lambda cid, role, text, cards=None: ChatMessage(
         message_id="msg_1", role=role, text=text,
-        created_at=datetime.now(timezone.utc))
+        created_at=datetime.now(UTC))
     app.dependency_overrides[broker_only] = lambda: BROKER
     app.dependency_overrides[get_broker_lead_repo] = lambda: repo
     app.dependency_overrides[get_agent] = lambda: agent
