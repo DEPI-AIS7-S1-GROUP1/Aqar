@@ -91,3 +91,17 @@ def test_affordability_fit_for_confirmed_slots():
         monthly_capacity_egp=Slot[float](value=50_000, confirmed=True),
     )
     assert RealFinance().affordability(slots, p).status == "fit"
+
+
+def test_registry_returns_real_finance_only_when_flag_is_1(monkeypatch):
+    # S2-M5-01: USE_REAL_FINANCE=1 must give RealFinance; anything else keeps the fake.
+    from app.services.fakes import FakeFinance
+    from app.services.registry import get_finance
+
+    monkeypatch.setenv("USE_REAL_FINANCE", "1")
+    assert isinstance(get_finance(), RealFinance)
+    for value in ("0", "true", ""):
+        monkeypatch.setenv("USE_REAL_FINANCE", value)
+        assert isinstance(get_finance(), FakeFinance)
+    monkeypatch.delenv("USE_REAL_FINANCE")
+    assert isinstance(get_finance(), FakeFinance)
