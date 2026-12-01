@@ -9,7 +9,13 @@ from typing import Any
 
 from app.agent import llm
 from app.agent.deps import get_deps
-from app.agent.nodes.guard import generate_guarded, sanitize_pii
+from app.agent.nodes.guard import (
+    SAFE_FALLBACK,
+    generate_guarded,
+    increment_guard_rejection,
+    sanitize_pii,
+    validate_response,
+)
 from app.contracts import LeadState
 
 _PLACEHOLDER = re.compile(r"\{(price|down_payment|monthly|slot):([^{}]+)\}")
@@ -110,6 +116,25 @@ def respond_node(state: Mapping[str, Any], *, deps: Any | None = None) -> dict[s
     if not isinstance(lead_state, LeadState):
         return updated
     services = deps if deps is not None else get_deps()
+    existing = state.get("reply_text")
+    if isinstance(existing, str) and existing.strip():
+        substituted, sourced, resolved = resolve_placeholders(existing, state, lead_state, services)
+        verdict = validate_response(
+            substituted,
+            authorized_values=sourced,
+            lead_state=lead_state,
+        )
+        if resolved and verdict.accepted:
+            updated["reply_text"] = verdict.text
+            return updated
+        # Ask and RAG nodes already have their own one-retry guard. If an invalid
+        # response somehow reaches this final boundary, fail closed and never leak it.
+        failed_state = increment_guard_rejection(increment_guard_rejection(lead_state))
+        updated["reply_text"] = SAFE_FALLBACK
+        updated["lead_state"] = failed_state
+        updated["guard_fallback"] = True
+        return updated
+
     listing_ids = _available_listing_ids(state, lead_state)
     plan_ids = list(dict.fromkeys(entry.plan_id for entry in lead_state.affordability))
     safe_context = _prompt_context(state)

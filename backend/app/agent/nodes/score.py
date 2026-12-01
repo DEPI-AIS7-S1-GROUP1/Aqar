@@ -109,12 +109,13 @@ def score_lead(
     updated_state = state.model_copy(update={"score": updated_score})
     store = lead_store if lead_store is not None else get_deps().lead_store
     explanation = "; ".join(updated_score.reasons) or "no confirmed scoring factors"
+    # RealLeadStore requires the lead row before inserting its score event.
+    store.upsert_from_state(updated_state)
     store.add_event(
         updated_state.lead_id,
         delta,
         f"Score changed from {old_value} to {updated_score.value}: {explanation}",
     )
-    store.upsert_from_state(updated_state)
     return updated_state
 
 
