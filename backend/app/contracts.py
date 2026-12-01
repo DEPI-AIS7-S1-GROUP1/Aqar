@@ -240,6 +240,11 @@ class SearchResult(BaseModel):
     total: int
     results: list[Listing]
 
+class ImportReport(BaseModel):
+    accepted: int
+    rejected: int
+    errors: list[str]                  # "row 7: price_egp missing"
+    data_version: int
 
 class ListingPage(BaseModel):
     """Paginated listing results with limit/offset."""
