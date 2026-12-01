@@ -25,12 +25,10 @@ from app.services.interfaces import (
 
 
 def get_listing_repo() -> ListingRepo:
-    """Get listing repository implementation."""
     if os.getenv("USE_REAL_LISTINGS") == "1":
-        # Real implementation would be imported here
-        # from app.db.listing_repo import RealListingRepo
-        # return RealListingRepo()
-        raise NotImplementedError("Real ListingRepo not yet implemented")
+        from app.db.listing_repo import RealListingRepo
+
+        return RealListingRepo()
     return FakeListingRepo()
 
 

@@ -236,6 +236,10 @@ class SearchQuery(BaseModel):
     min_price_egp: float | None = None
     max_price_egp: float | None = None
     frequency: Literal["monthly", "quarterly"] | None = None
+    delivery_before: date | None = None
+    bedrooms_min: int | None = None
+    unit_type: str | None = None
+    areas: list[str] | None = None   
 
 class SearchResult(BaseModel):
     total: int
