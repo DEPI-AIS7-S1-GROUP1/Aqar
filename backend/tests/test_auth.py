@@ -1,0 +1,417 @@
+"""Tests for authentication endpoints and authorization.
+
+Covers signup, login, token validation, and role-based access control.
+"""
+
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.api.v1.auth import router as auth_router
+from app.core.auth import create_access_token, hash_password, require_role
+from app.core.db import get_session
+from app.core.errors import register_exception_handlers
+
+
+@pytest.fixture
+def app() -> FastAPI:
+    """Create test FastAPI app with auth router."""
+    test_app = FastAPI()
+    register_exception_handlers(test_app)
+    test_app.include_router(auth_router, prefix="/auth")
+    
+    # Add a broker-only test route
+    @test_app.get("/broker-only")
+    def broker_only_route(user: dict = require_role("broker")):
+        return {"message": "Broker access granted", "user_id": user["user_id"]}
+    
+    return test_app
+
+
+@pytest.fixture
+def client(app: FastAPI) -> TestClient:
+    """Create test client."""
+    return TestClient(app)
+
+
+@pytest.fixture
+def db_session() -> Session:
+    """Create test database session."""
+    from app.core.db import SessionLocal
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+@pytest.fixture
+def clean_test_users(db_session: Session):
+    """Clean up test users before and after test."""
+    test_emails = [
+        "test@example.com",
+        "duplicate@example.com",
+        "broker@test.com",
+        "customer@test.com",
+    ]
+    
+    # Clean before
+    for email in test_emails:
+        db_session.execute(
+            text("DELETE FROM users WHERE email = :email"),
+            {"email": email}
+        )
+    db_session.commit()
+    
+    yield
+    
+    # Clean after
+    for email in test_emails:
+        db_session.execute(
+            text("DELETE FROM users WHERE email = :email"),
+            {"email": email}
+        )
+    db_session.commit()
+
+
+def test_signup_success(client: TestClient, clean_test_users):
+    """Test successful user signup returns 201 with JWT token."""
+    response = client.post(
+        "/auth/signup",
+        json={
+            "email": "test@example.com",
+            "password": "securepass123",
+            "name": "Test User",
+            "role": "customer",
+        }
+    )
+    
+    assert response.status_code == 201
+    data = response.json()
+    assert "access_token" in data
+    assert data["token_type"] == "bearer"
+    assert len(data["access_token"]) > 0
+
+
+def test_signup_duplicate_email_returns_409(client: TestClient, clean_test_users):
+    """Test signup with existing email returns 409 conflict."""
+    # First signup
+    client.post(
+        "/auth/signup",
+        json={
+            "email": "duplicate@example.com",
+            "password": "password123",
+            "name": "First User",
+            "role": "customer",
+        }
+    )
+    
+    # Duplicate signup
+    response = client.post(
+        "/auth/signup",
+        json={
+            "email": "duplicate@example.com",
+            "password": "different456",
+            "name": "Second User",
+            "role": "customer",
+        }
+    )
+    
+    assert response.status_code == 409
+    data = response.json()
+    assert "error" in data
+    assert data["error"]["code"] == "conflict"
+    assert "already registered" in data["error"]["message"].lower()
+
+
+def test_login_success(client: TestClient, db_session: Session, clean_test_users):
+    """Test successful login returns JWT token."""
+    # Create user manually
+    user_id = str(uuid.uuid4())
+    password_hash = hash_password("mypassword")
+    
+    db_session.execute(
+        text("""
+            INSERT INTO users (user_id, email, name, password_hash, role, created_at)
+            VALUES (:user_id, :email, :name, :password_hash, :role, :created_at)
+        """),
+        {
+            "user_id": user_id,
+            "email": "test@example.com",
+            "name": "Test User",
+            "password_hash": password_hash,
+            "role": "customer",
+            "created_at": datetime.now(timezone.utc),
+        }
+    )
+    db_session.commit()
+    
+    # Login
+    response = client.post(
+        "/auth/login",
+        json={
+            "email": "test@example.com",
+            "password": "mypassword",
+        }
+    )
+    
+    assert response.status_code == 200
+    data = response.json()
+    assert "access_token" in data
+    assert data["token_type"] == "bearer"
+
+
+def test_login_wrong_password_returns_401(client: TestClient, db_session: Session, clean_test_users):
+    """Test login with wrong password returns 401 with generic message."""
+    # Create user
+    user_id = str(uuid.uuid4())
+    password_hash = hash_password("correctpass")
+    
+    db_session.execute(
+        text("""
+            INSERT INTO users (user_id, email, name, password_hash, role, created_at)
+            VALUES (:user_id, :email, :name, :password_hash, :role, :created_at)
+        """),
+        {
+            "user_id": user_id,
+            "email": "test@example.com",
+            "name": "Test User",
+            "password_hash": password_hash,
+            "role": "customer",
+            "created_at": datetime.now(timezone.utc),
+        }
+    )
+    db_session.commit()
+    
+    # Login with wrong password
+    response = client.post(
+        "/auth/login",
+        json={
+            "email": "test@example.com",
+            "password": "wrongpass",
+        }
+    )
+    
+    assert response.status_code == 401
+    data = response.json()
+    assert "error" in data
+    assert data["error"]["code"] == "unauthorized"
+    # Same message for security (don't reveal if email exists)
+    assert "invalid" in data["error"]["message"].lower()
+
+
+def test_login_unknown_email_returns_401(client: TestClient, clean_test_users):
+    """Test login with unknown email returns 401 with same message as wrong password."""
+    response = client.post(
+        "/auth/login",
+        json={
+            "email": "unknown@example.com",
+            "password": "anypassword",
+        }
+    )
+    
+    assert response.status_code == 401
+    data = response.json()
+    assert "error" in data
+    assert "invalid" in data["error"]["message"].lower()
+
+
+def test_broker_only_route_allows_broker(app: FastAPI, db_session: Session, clean_test_users):
+    """Test broker-only route allows access for broker role."""
+    # Create broker user
+    broker_id = str(uuid.uuid4())
+    password_hash = hash_password("brokerpass")
+    
+    db_session.execute(
+        text("""
+            INSERT INTO users (user_id, email, name, password_hash, role, created_at)
+            VALUES (:user_id, :email, :name, :password_hash, :role, :created_at)
+        """),
+        {
+            "user_id": broker_id,
+            "email": "broker@test.com",
+            "name": "Broker User",
+            "password_hash": password_hash,
+            "role": "broker",
+            "created_at": datetime.now(timezone.utc),
+        }
+    )
+    db_session.commit()
+    
+    # Create token
+    token = create_access_token(user_id=broker_id, role="broker")
+    
+    # Access broker-only route
+    client = TestClient(app)
+    response = client.get(
+        "/broker-only",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    
+    assert response.status_code == 200
+    data = response.json()
+    assert data["message"] == "Broker access granted"
+    assert data["user_id"] == broker_id
+
+
+def test_broker_only_route_returns_403_for_customer(app: FastAPI, db_session: Session, clean_test_users):
+    """Test broker-only route returns 403 for customer role."""
+    # Create customer user
+    customer_id = str(uuid.uuid4())
+    password_hash = hash_password("customerpass")
+    
+    db_session.execute(
+        text("""
+            INSERT INTO users (user_id, email, name, password_hash, role, created_at)
+            VALUES (:user_id, :email, :name, :password_hash, :role, :created_at)
+        """),
+        {
+            "user_id": customer_id,
+            "email": "customer@test.com",
+            "name": "Customer User",
+            "password_hash": password_hash,
+            "role": "customer",
+            "created_at": datetime.now(timezone.utc),
+        }
+    )
+    db_session.commit()
+    
+    # Create token with customer role
+    token = create_access_token(user_id=customer_id, role="customer")
+    
+    # Try to access broker-only route
+    client = TestClient(app)
+    response = client.get(
+        "/broker-only",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    
+    assert response.status_code == 403
+    data = response.json()
+    assert "error" in data
+    assert data["error"]["code"] == "forbidden"
+    assert "broker" in data["error"]["message"].lower()
+
+
+def test_rate_limiting_on_login(client: TestClient, clean_test_users):
+    """Test login endpoint rate limiting returns 429 after 5 attempts."""
+    # Make 5 failed login attempts
+    for _ in range(5):
+        client.post(
+            "/auth/login",
+            json={
+                "email": "test@example.com",
+                "password": "wrongpass",
+            }
+        )
+    
+    # 6th attempt should be rate limited
+    response = client.post(
+        "/auth/login",
+        json={
+            "email": "test@example.com",
+            "password": "wrongpass",
+        }
+    )
+    
+    assert response.status_code == 429
+    data = response.json()
+    assert "error" in data
+    assert data["error"]["code"] == "too_many_requests"
+
+
+def test_get_me_returns_user_profile(client: TestClient, db_session: Session, clean_test_users):
+    """Test /auth/me returns current user profile with is_new field."""
+    # Create user
+    user_id = str(uuid.uuid4())
+    password_hash = hash_password("testpass")
+    
+    db_session.execute(
+        text("""
+            INSERT INTO users (user_id, email, name, password_hash, role, created_at)
+            VALUES (:user_id, :email, :name, :password_hash, :role, :created_at)
+        """),
+        {
+            "user_id": user_id,
+            "email": "test@example.com",
+            "name": "Test User",
+            "password_hash": password_hash,
+            "role": "customer",
+            "created_at": datetime.now(timezone.utc),
+        }
+    )
+    db_session.commit()
+    
+    # Create token
+    token = create_access_token(user_id=user_id, role="customer")
+    
+    # Get profile
+    response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    
+    assert response.status_code == 200
+    data = response.json()
+    assert data["user_id"] == user_id
+    assert data["email"] == "test@example.com"
+    assert data["name"] == "Test User"
+    assert data["role"] == "customer"
+    assert data["is_new"] is True  # No conversations yet
+
+
+def test_get_me_is_new_false_with_conversation(client: TestClient, db_session: Session, clean_test_users):
+    """Test is_new field is false when user has conversations."""
+    # Create user
+    user_id = str(uuid.uuid4())
+    password_hash = hash_password("testpass")
+    
+    db_session.execute(
+        text("""
+            INSERT INTO users (user_id, email, name, password_hash, role, created_at)
+            VALUES (:user_id, :email, :name, :password_hash, :role, :created_at)
+        """),
+        {
+            "user_id": user_id,
+            "email": "test@example.com",
+            "name": "Test User",
+            "password_hash": password_hash,
+            "role": "customer",
+            "created_at": datetime.now(timezone.utc),
+        }
+    )
+    
+    # Create a conversation for this user
+    conv_id = str(uuid.uuid4())
+    db_session.execute(
+        text("""
+            INSERT INTO conversations (conversation_id, user_id, mode, created_at, updated_at)
+            VALUES (:conversation_id, :user_id, :mode, :created_at, :updated_at)
+        """),
+        {
+            "conversation_id": conv_id,
+            "user_id": user_id,
+            "mode": "search",
+            "created_at": datetime.now(timezone.utc),
+            "updated_at": datetime.now(timezone.utc),
+        }
+    )
+    db_session.commit()
+    
+    # Create token
+    token = create_access_token(user_id=user_id, role="customer")
+    
+    # Get profile
+    response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    
+    assert response.status_code == 200
+    data = response.json()
+    assert data["is_new"] is False  # Has conversations
