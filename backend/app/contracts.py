@@ -257,6 +257,15 @@ class UnitCard(BaseModel):
     affordability: "AffordabilityResult | None" = None
 
 
+class CompareRequest(BaseModel):
+    listing_ids: list[str] = Field(min_length=2, max_length=3)
+    annual_discount_rate_pct: float = Field(ge=0)
+
+
+class CompareResult(BaseModel):
+    items: list[UnitCard]
+
+
 class ChatMessage(BaseModel):
     """Chat message with optional unit cards."""
     message_id: str
