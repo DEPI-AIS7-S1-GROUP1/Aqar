@@ -291,6 +291,21 @@ class LeadSummary(BaseModel):
     last_message_at: datetime
 
 
+class CountItem(BaseModel):
+    """One row of a top-N list: a key and how many times it was counted."""
+    key: str
+    count: int
+
+
+class AnalyticsResult(BaseModel):
+    """What GET /broker/analytics returns (Appendix A, contracts-v2)."""
+    leads_by_band: dict[str, int]      # {"hot": 3, "warm": 5, "cold": 9}
+    top_areas: list[CountItem]
+    top_listings: list[CountItem]
+    p95_latency_ms: float | None       # None = no data, never 0
+    cache_hit_rate: float | None       # None = no data, never 0
+
+
 # ---- calculator and affordability result models (Member 4) ----
 # S0-T3-4. Every number in these models is produced by code (calculator / affordability
 # tools), never by the LLM. Unknown = None, never 0. Use `is None` checks, not `if not x`.
