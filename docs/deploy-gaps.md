@@ -1,15 +1,16 @@
 # S2-M5-07 deploy gap list
 
-State checked on `origin/main` = `1e88f86` (local ref; `git fetch` was not possible from the cloud session, so re-check after fetching).
+State checked on `origin/main` = `c196053` (1 Dec 2026, after PR #91).
 "Verified" = I read the code or ran a command. "Not verified" = depends on something I could not run (Docker, Render, Neon).
 
 ## Blockers (nothing deploys until these are fixed)
 
 | # | Gap | Evidence | Owner / fix |
 |---|-----|----------|-------------|
-| 1 | `backend/app/api/v1/__init__.py` on main contains unresolved merge conflict markers (`<<<<<<< HEAD`). The app cannot import. | Verified: `python3 -m py_compile` gives `SyntaxError`. | Member 5 (merge #89) or whoever merged. Keep both sides: import `auth, broker, conversations, events, finance, listings` and register all routers. CI should have caught it; check why `pytest` passed. |
+| 1 | ~~Merge conflict markers in `backend/app/api/v1/__init__.py`.~~ Fixed in PR #91. CI did not catch it because CI was already red from `ruff`, so a red run meant nothing. | Verified: `py_compile` and a grep for markers are clean on `c196053`. | Done. Keeping CI green (gap 15) is what stops this next time. |
 | 2 | Three Alembic heads: `0002`, `0004`, `0005` (0004 and 0005 do not chain on 0002). `alembic upgrade head` fails with "Multiple head revisions". | Verified by reading `revision` / `down_revision` in `versions/`. Member 3's `0006` is not on main yet. | Member 3 runs `alembic merge heads` on integration day (sprint rule). Until then use `alembic upgrade heads` (already in `start.sh`). |
 | 3 | `GET /api/v1/metrics` does not exist. `app.core.metrics` (Member 2) is not on main. | Verified: no `metrics` module; the router lines are commented out. | Member 2. Analytics (S2-M5-06) already returns `None` for latency and cache without it. |
+| 15 | CI is red on `main`: `ruff check backend` fails (103 errors, 92 auto-fixable), so `pytest` never runs. Behind it, 4 tests fail (fixture validator and the 0001 contract test, fixed on `fix/S2-M5-ci-own-files`) and `tests/test_auth.py` needs a Postgres the workflow does not start (10 errors). | Verified locally with Python 3.11 and the same commands as the workflow. | Member 5 fixes his files; Member 2 runs `ruff check backend --fix`, fixes the 11 manual ones, and adds a Postgres service to CI or skips DB tests without `TEST_DATABASE_URL`. |
 
 ## Missing for deploy (my task)
 
