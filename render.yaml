@@ -1,0 +1,43 @@
+# S2-M5-07 Render Blueprint (DRAFT, not applied yet).
+# Only the API lives here. Neon (Postgres), Upstash (Redis) and Vercel (frontend) are created in their own dashboards.
+# Secret values are never written in this file: sync:false means "ask in the Render dashboard".
+services:
+  - type: web
+    name: aqarai-api
+    runtime: docker
+    plan: free
+    region: frankfurt            # closest to Egypt; keep Neon in eu-central-1 (Frankfurt) too
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health     # shallow check: does not touch Neon, so it never wakes the database
+    autoDeployTrigger: off       # deploy by hand after CI is green (change to "commit" if the team wants auto)
+    envVars:
+      - key: RUN_MIGRATIONS
+        value: "1"
+      - key: DATABASE_URL        # Neon DIRECT or pooled URL, with ?sslmode=require
+        sync: false
+      - key: REDIS_URL           # Upstash rediss:// URL. Not used by code yet (see docs/deploy-gaps.md)
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS        # exact Vercel origin(s), comma separated, no trailing slash
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      # Switches read as the string "1" by app/services/registry.py. Flip on Fri 4 Dec.
+      - key: USE_REAL_LISTINGS
+        value: "0"
+      - key: USE_REAL_FINANCE
+        value: "0"
+      - key: USE_REAL_RAG
+        value: "0"
+      - key: USE_REAL_CONVERSATIONS
+        value: "0"
+      - key: USE_REAL_LEADS
+        value: "0"
+      - key: USE_REAL_AGENT
+        value: "0"

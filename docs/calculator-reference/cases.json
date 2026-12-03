@@ -1,0 +1,562 @@
+[
+  {
+    "id": "01",
+    "group": "dev_monthly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 3000000.0,
+      "down_payment_pct": 10.0,
+      "years": 5,
+      "frequency": "monthly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 0.0
+    },
+    "expected": {
+      "down_payment_egp": 300000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 60,
+      "installment_egp": 45000.0,
+      "monthly_equivalent_egp": 45000.0,
+      "total_paid_egp": 3000000.0,
+      "npv_egp": 3000000.0
+    }
+  },
+  {
+    "id": "02",
+    "group": "dev_monthly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 4500000.0,
+      "down_payment_pct": 15.0,
+      "years": 6,
+      "frequency": "monthly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 10.0
+    },
+    "expected": {
+      "down_payment_egp": 675000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 72,
+      "installment_egp": 53125.0,
+      "monthly_equivalent_egp": 53125.0,
+      "total_paid_egp": 4500000.0,
+      "npv_egp": 3576544.394932849
+    }
+  },
+  {
+    "id": "03",
+    "group": "dev_monthly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 6000000.0,
+      "down_payment_pct": 20.0,
+      "years": 7,
+      "frequency": "monthly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 15.0
+    },
+    "expected": {
+      "down_payment_egp": 1200000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 84,
+      "installment_egp": 57142.857142857145,
+      "monthly_equivalent_egp": 57142.857142857145,
+      "total_paid_egp": 6000000.0,
+      "npv_egp": 4244045.537821014
+    }
+  },
+  {
+    "id": "04",
+    "group": "dev_monthly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 8000000.0,
+      "down_payment_pct": 5.0,
+      "years": 8,
+      "frequency": "monthly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 20.0
+    },
+    "expected": {
+      "down_payment_egp": 400000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 96,
+      "installment_egp": 79166.66666666667,
+      "monthly_equivalent_egp": 79166.66666666667,
+      "total_paid_egp": 8000000.0,
+      "npv_egp": 4368460.582506162
+    }
+  },
+  {
+    "id": "05",
+    "group": "dev_monthly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 5250000.0,
+      "down_payment_pct": 25.0,
+      "years": 9,
+      "frequency": "monthly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 25.0
+    },
+    "expected": {
+      "down_payment_egp": 1312500.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 108,
+      "installment_egp": 36458.333333333336,
+      "monthly_equivalent_egp": 36458.333333333336,
+      "total_paid_egp": 5250000.0,
+      "npv_egp": 2994237.5886762436
+    }
+  },
+  {
+    "id": "06",
+    "group": "dev_monthly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 12000000.0,
+      "down_payment_pct": 30.0,
+      "years": 10,
+      "frequency": "monthly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 27.5
+    },
+    "expected": {
+      "down_payment_egp": 3600000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 120,
+      "installment_egp": 70000.0,
+      "monthly_equivalent_egp": 70000.0,
+      "total_paid_egp": 12000000.0,
+      "npv_egp": 6721190.426664534
+    }
+  },
+  {
+    "id": "07",
+    "group": "dev_quarterly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 3600000.0,
+      "down_payment_pct": 10.0,
+      "years": 5,
+      "frequency": "quarterly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 0.0
+    },
+    "expected": {
+      "down_payment_egp": 360000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 20,
+      "installment_egp": 162000.0,
+      "monthly_equivalent_egp": 54000.0,
+      "total_paid_egp": 3600000.0,
+      "npv_egp": 3600000.0
+    }
+  },
+  {
+    "id": "08",
+    "group": "dev_quarterly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 4800000.0,
+      "down_payment_pct": 12.5,
+      "years": 6,
+      "frequency": "quarterly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 10.0
+    },
+    "expected": {
+      "down_payment_egp": 600000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 24,
+      "installment_egp": 175000.0,
+      "monthly_equivalent_egp": 58333.333333333336,
+      "total_paid_egp": 4800000.0,
+      "npv_egp": 3760738.366231728
+    }
+  },
+  {
+    "id": "09",
+    "group": "dev_quarterly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 7000000.0,
+      "down_payment_pct": 20.0,
+      "years": 7,
+      "frequency": "quarterly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 15.0
+    },
+    "expected": {
+      "down_payment_egp": 1400000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 28,
+      "installment_egp": 200000.0,
+      "monthly_equivalent_egp": 66666.66666666667,
+      "total_paid_egp": 7000000.0,
+      "npv_egp": 4910105.29411805
+    }
+  },
+  {
+    "id": "10",
+    "group": "dev_quarterly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 9500000.0,
+      "down_payment_pct": 15.0,
+      "years": 8,
+      "frequency": "quarterly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 20.0
+    },
+    "expected": {
+      "down_payment_egp": 1425000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 32,
+      "installment_egp": 252343.75,
+      "monthly_equivalent_egp": 84114.58333333333,
+      "total_paid_egp": 9500000.0,
+      "npv_egp": 5577590.971995352
+    }
+  },
+  {
+    "id": "11",
+    "group": "dev_quarterly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 2750000.0,
+      "down_payment_pct": 10.0,
+      "years": 9,
+      "frequency": "quarterly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 25.0
+    },
+    "expected": {
+      "down_payment_egp": 275000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 36,
+      "installment_egp": 68750.0,
+      "monthly_equivalent_egp": 22916.666666666668,
+      "total_paid_egp": 2750000.0,
+      "npv_egp": 1312497.3049297505
+    }
+  },
+  {
+    "id": "12",
+    "group": "dev_quarterly",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 15000000.0,
+      "down_payment_pct": 35.0,
+      "years": 10,
+      "frequency": "quarterly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 27.5
+    },
+    "expected": {
+      "down_payment_egp": 5250000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 40,
+      "installment_egp": 243750.0,
+      "monthly_equivalent_egp": 81250.0,
+      "total_paid_egp": 15000000.0,
+      "npv_egp": 8799717.127946053
+    }
+  },
+  {
+    "id": "13",
+    "group": "financing",
+    "kind": "bank",
+    "inputs": {
+      "price_egp": 3000000.0,
+      "down_payment_pct": 20.0,
+      "years": 5,
+      "annual_interest_rate_pct": 8.0,
+      "annual_discount_rate_pct": 0.0
+    },
+    "expected": {
+      "down_payment_egp": 600000.0,
+      "installment_count": 60,
+      "installment_egp": 48663.34629219284,
+      "monthly_equivalent_egp": 48663.34629219284,
+      "total_paid_egp": 3519800.7775315703,
+      "npv_egp": 3519800.7775315703
+    }
+  },
+  {
+    "id": "14",
+    "group": "financing",
+    "kind": "bank",
+    "inputs": {
+      "price_egp": 4000000.0,
+      "down_payment_pct": 25.0,
+      "years": 7,
+      "annual_interest_rate_pct": 12.0,
+      "annual_discount_rate_pct": 10.0
+    },
+    "expected": {
+      "down_payment_egp": 1000000.0,
+      "installment_count": 84,
+      "installment_egp": 52958.19839122147,
+      "monthly_equivalent_egp": 52958.19839122147,
+      "total_paid_egp": 5448488.664862603,
+      "npv_egp": 4233234.878387799
+    }
+  },
+  {
+    "id": "15",
+    "group": "financing",
+    "kind": "bank",
+    "inputs": {
+      "price_egp": 5500000.0,
+      "down_payment_pct": 30.0,
+      "years": 10,
+      "annual_interest_rate_pct": 16.0,
+      "annual_discount_rate_pct": 15.0
+    },
+    "expected": {
+      "down_payment_egp": 1650000.0,
+      "installment_count": 120,
+      "installment_egp": 64492.551701798424,
+      "monthly_equivalent_egp": 64492.551701798424,
+      "total_paid_egp": 9389106.20421581,
+      "npv_egp": 5794372.4777988605
+    }
+  },
+  {
+    "id": "16",
+    "group": "financing",
+    "kind": "bank",
+    "inputs": {
+      "price_egp": 7200000.0,
+      "down_payment_pct": 40.0,
+      "years": 12,
+      "annual_interest_rate_pct": 20.0,
+      "annual_discount_rate_pct": 20.0
+    },
+    "expected": {
+      "down_payment_egp": 2880000.0,
+      "installment_count": 144,
+      "installment_egp": 79341.48914706043,
+      "monthly_equivalent_egp": 79341.48914706043,
+      "total_paid_egp": 14305174.437176704,
+      "npv_egp": 7481257.315851194
+    }
+  },
+  {
+    "id": "17",
+    "group": "financing",
+    "kind": "bank",
+    "inputs": {
+      "price_egp": 6000000.0,
+      "down_payment_pct": 50.0,
+      "years": 15,
+      "annual_interest_rate_pct": 24.0,
+      "annual_discount_rate_pct": 27.5
+    },
+    "expected": {
+      "down_payment_egp": 3000000.0,
+      "installment_count": 180,
+      "installment_egp": 61748.209400171814,
+      "monthly_equivalent_egp": 61748.209400171814,
+      "total_paid_egp": 14114677.692030927,
+      "npv_egp": 5940270.438760288
+    }
+  },
+  {
+    "id": "18",
+    "group": "zero_down",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 2400000.0,
+      "down_payment_pct": 0.0,
+      "years": 8,
+      "frequency": "monthly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 15.0
+    },
+    "expected": {
+      "down_payment_egp": 0.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 96,
+      "installment_egp": 25000.0,
+      "monthly_equivalent_egp": 25000.0,
+      "total_paid_egp": 2400000.0,
+      "npv_egp": 1436412.7179876373
+    }
+  },
+  {
+    "id": "19",
+    "group": "zero_down",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 3000000.0,
+      "down_payment_pct": 0.0,
+      "years": 6,
+      "frequency": "quarterly",
+      "delivery_payment_pct": 10.0,
+      "delivery_month": 36,
+      "annual_discount_rate_pct": 20.0
+    },
+    "expected": {
+      "down_payment_egp": 0.0,
+      "delivery_payment_egp": 300000.0,
+      "installment_count": 24,
+      "installment_egp": 112500.0,
+      "monthly_equivalent_egp": 37500.0,
+      "total_paid_egp": 3000000.0,
+      "npv_egp": 1778066.004970034
+    }
+  },
+  {
+    "id": "20",
+    "group": "full_down",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 3300000.0,
+      "down_payment_pct": 100.0,
+      "years": 15,
+      "frequency": "monthly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 20.0
+    },
+    "expected": {
+      "down_payment_egp": 3300000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 0,
+      "installment_egp": 0.0,
+      "monthly_equivalent_egp": 0.0,
+      "total_paid_egp": 3300000.0,
+      "npv_egp": 3300000.0
+    }
+  },
+  {
+    "id": "21",
+    "group": "full_down",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 4200000.0,
+      "down_payment_pct": 100.0,
+      "years": 10,
+      "frequency": "quarterly",
+      "delivery_payment_pct": 0.0,
+      "delivery_month": null,
+      "annual_discount_rate_pct": 25.0
+    },
+    "expected": {
+      "down_payment_egp": 4200000.0,
+      "delivery_payment_egp": 0.0,
+      "installment_count": 0,
+      "installment_egp": 0.0,
+      "monthly_equivalent_egp": 0.0,
+      "total_paid_egp": 4200000.0,
+      "npv_egp": 4200000.0
+    }
+  },
+  {
+    "id": "22",
+    "group": "dev_delivery",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 5000000.0,
+      "down_payment_pct": 10.0,
+      "years": 8,
+      "frequency": "monthly",
+      "delivery_payment_pct": 10.0,
+      "delivery_month": 24,
+      "annual_discount_rate_pct": 15.0
+    },
+    "expected": {
+      "down_payment_egp": 500000.0,
+      "delivery_payment_egp": 500000.0,
+      "installment_count": 96,
+      "installment_egp": 41666.666666666664,
+      "monthly_equivalent_egp": 41666.666666666664,
+      "total_paid_egp": 5000000.0,
+      "npv_egp": 3272093.0302944556
+    }
+  },
+  {
+    "id": "23",
+    "group": "dev_delivery",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 6500000.0,
+      "down_payment_pct": 10.0,
+      "years": 8,
+      "frequency": "monthly",
+      "delivery_payment_pct": 15.0,
+      "delivery_month": 36,
+      "annual_discount_rate_pct": 20.0
+    },
+    "expected": {
+      "down_payment_egp": 650000.0,
+      "delivery_payment_egp": 975000.0,
+      "installment_count": 96,
+      "installment_egp": 50781.25,
+      "monthly_equivalent_egp": 50781.25,
+      "total_paid_egp": 6500000.0,
+      "npv_egp": 3759794.7084423667
+    }
+  },
+  {
+    "id": "24",
+    "group": "dev_delivery",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 4000000.0,
+      "down_payment_pct": 15.0,
+      "years": 7,
+      "frequency": "monthly",
+      "delivery_payment_pct": 12.5,
+      "delivery_month": 48,
+      "annual_discount_rate_pct": 10.0
+    },
+    "expected": {
+      "down_payment_egp": 600000.0,
+      "delivery_payment_egp": 500000.0,
+      "installment_count": 84,
+      "installment_egp": 34523.80952380953,
+      "monthly_equivalent_egp": 34523.80952380953,
+      "total_paid_egp": 4000000.0,
+      "npv_egp": 3049274.523380452
+    }
+  },
+  {
+    "id": "25",
+    "group": "dev_delivery",
+    "kind": "developer",
+    "inputs": {
+      "price_egp": 9000000.0,
+      "down_payment_pct": 10.0,
+      "years": 10,
+      "frequency": "quarterly",
+      "delivery_payment_pct": 15.0,
+      "delivery_month": 48,
+      "annual_discount_rate_pct": 27.5
+    },
+    "expected": {
+      "down_payment_egp": 900000.0,
+      "delivery_payment_egp": 1350000.0,
+      "installment_count": 40,
+      "installment_egp": 168750.0,
+      "monthly_equivalent_egp": 56250.0,
+      "total_paid_egp": 9000000.0,
+      "npv_egp": 3868346.0399690424
+    }
+  }
+]
