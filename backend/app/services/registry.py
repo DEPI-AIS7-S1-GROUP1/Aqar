@@ -46,10 +46,8 @@ def get_finance() -> Finance:
 def get_rag() -> Rag:
     """Get RAG search implementation."""
     if os.getenv("USE_REAL_RAG") == "1":
-        # Real implementation would be imported here
-        # from app.rag.search import RealRag
-        # return RealRag()
-        raise NotImplementedError("Real Rag not yet implemented")
+        from app.rag.search import get_rag as get_real_rag
+        return get_real_rag()
     return FakeRag()
 
 

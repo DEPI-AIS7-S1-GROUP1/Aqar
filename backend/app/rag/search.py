@@ -19,6 +19,21 @@ from app.rag.docs import chunk_doc, load_docs
 from app.rag.embeddings import Embedder, GeminiEmbedder, HashEmbedder
 from app.rag.models import RagHit
 from app.rag.store import InMemoryStore, PgVectorStore, VectorStore
+from app.core.cache import get_cache, record_hit, record_miss
+
+# Thread-local storage for cache hit status
+import threading
+_context = threading.local()
+
+
+def get_last_cache_status() -> bool:
+    """Get cache hit status from last search() call in this thread."""
+    return getattr(_context, "cache_hit", False)
+
+
+def _set_cache_status(hit: bool) -> None:
+    """Store cache hit status for this thread."""
+    _context.cache_hit = hit
 
 DOCS_ROOT = Path(
     os.getenv("RAG_DOCS_DIR") or Path(__file__).resolve().parents[3] / "data" / "docs"
@@ -42,13 +57,42 @@ class Rag:
 
         Hits under ``min_score`` are dropped, so "nothing relevant" comes back as an empty
         list and the agent can say it does not know instead of guessing.
+        
+        Cache hit status is stored in thread-local context, accessible via get_last_cache_status().
         """
         q = (query or "").strip()
         if not q:
+            _set_cache_status(False)
             return []
+        
+        # Try cache first
+        cache = get_cache()
+        data_version = self.store.get_data_version()
+        query_params = {
+            "query": q,
+            "k": k,
+            "entity_id": entity_id,
+            "doc_type": doc_type,
+        }
+        
+        cached = cache.get(data_version, query_params)
+        if cached is not None:
+            record_hit()
+            _set_cache_status(True)
+            # Reconstruct RagHit objects from cached dicts
+            return [RagHit(**hit) for hit in cached]
+        
+        # Cache miss: compute result
+        record_miss()
+        _set_cache_status(False)
         vector = self.embedder.embed([q])[0]
         hits = self.store.search(vector, max(1, k), entity_id=entity_id, doc_type=doc_type)
-        return [h for h in hits if h.score >= self.min_score]
+        filtered = [h for h in hits if h.score >= self.min_score]
+        
+        # Store in cache
+        cache.set(data_version, query_params, [h.model_dump() for h in filtered])
+        
+        return filtered
 
 
 def sources_for(hits: list[RagHit]) -> list[dict[str, str]]:
