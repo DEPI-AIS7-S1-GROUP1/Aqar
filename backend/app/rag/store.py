@@ -27,6 +27,7 @@ class VectorStore(Protocol):
         entity_id: str | None = None,
         doc_type: str | None = None,
     ) -> list[RagHit]: ...
+    def get_data_version(self) -> str: ...
 
 
 def _hit(c: Chunk, score: float) -> RagHit:
@@ -77,6 +78,13 @@ class InMemoryStore:
             scored.append((dot / (na * nb), c))
         scored.sort(key=lambda t: t[0], reverse=True)
         return [_hit(c, s) for s, c in scored[:k]]
+
+    def get_data_version(self) -> str:
+        """Return a version identifier for cache invalidation.
+        
+        For in-memory store, use count of chunks as version.
+        """
+        return str(len(self.rows))
 
 
 def _vec_literal(v: Sequence[float]) -> str:
@@ -168,3 +176,20 @@ class PgVectorStore:
             )
             hits.append(_hit(c, float(r[11])))
         return hits
+
+    def get_data_version(self) -> str:
+        """Return a version identifier for cache invalidation.
+        
+        Uses max(updated_at) rounded to minute. When docs are re-ingested,
+        updated_at changes and old cache keys become unused automatically.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(updated_at), NOW()) FROM rag_chunks"
+            ).fetchone()
+        # Round to minute for stability: invalidates within 1 minute of import
+        ts = row[0] if row else None
+        if ts:
+            # Format: YYYYMMDDHHMM
+            return ts.strftime("%Y%m%d%H%M")
+        return "0"
