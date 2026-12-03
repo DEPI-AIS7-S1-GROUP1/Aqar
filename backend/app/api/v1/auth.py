@@ -151,6 +151,7 @@ def signup(
     db: Annotated[Session, Depends(get_session)],
 ) -> TokenResponse:
     """Register a new user account."""
+    logger.info(f"Signup attempt for email: {data.email}")
     # Check email uniqueness
     existing = db.execute(
         text("SELECT user_id FROM users WHERE email = :email"),

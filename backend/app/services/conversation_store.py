@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import text
+from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
 from app.contracts import ChatMessage, MessageRole, Mode
@@ -37,7 +37,7 @@ class RealConversationStore:
         now = datetime.now(timezone.utc)
         
         self.db.execute(
-            text("""
+            sql_text("""
                 INSERT INTO conversations (conversation_id, user_id, mode, version, created_at, updated_at)
                 VALUES (:conversation_id, :user_id, :mode, :version, :created_at, :updated_at)
             """),
@@ -77,7 +77,7 @@ class RealConversationStore:
         now = datetime.now(timezone.utc)
         
         self.db.execute(
-            text("""
+            sql_text("""
                 INSERT INTO messages (message_id, conversation_id, role, text, card_listing_ids, created_at)
                 VALUES (:message_id, :conversation_id, :role, :text, :card_listing_ids, :created_at)
             """),
@@ -116,7 +116,7 @@ class RealConversationStore:
         """
         if after is None:
             result = self.db.execute(
-                text("""
+                sql_text("""
                     SELECT message_id, role, text, card_listing_ids, created_at
                     FROM messages
                     WHERE conversation_id = :conversation_id
@@ -127,7 +127,7 @@ class RealConversationStore:
         else:
             # Get messages created after the specified message
             result = self.db.execute(
-                text("""
+                sql_text("""
                     SELECT m.message_id, m.role, m.text, m.card_listing_ids, m.created_at
                     FROM messages m
                     WHERE m.conversation_id = :conversation_id
@@ -164,7 +164,7 @@ class RealConversationStore:
             HTTPException: 404 if conversation not found
         """
         result = self.db.execute(
-            text("SELECT mode FROM conversations WHERE conversation_id = :conversation_id"),
+            sql_text("SELECT mode FROM conversations WHERE conversation_id = :conversation_id"),
             {"conversation_id": conversation_id}
         ).fetchone()
         
@@ -189,7 +189,7 @@ class RealConversationStore:
         now = datetime.now(timezone.utc)
         
         result = self.db.execute(
-            text("""
+            sql_text("""
                 UPDATE conversations
                 SET mode = :mode,
                     version = version + 1,
@@ -222,3 +222,4 @@ def get_conversation_store(
         RealConversationStore initialized with database session
     """
     return RealConversationStore(db)
+

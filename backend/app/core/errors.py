@@ -211,6 +211,16 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
         }
     )
     
+    # TEMPORARY: Print to console for debugging
+    import traceback
+    print(f"\n{'='*60}")
+    print(f"UNHANDLED EXCEPTION in {request.method} {request.url.path}")
+    print(f"Request ID: {request_id}")
+    print(f"Exception: {type(exc).__name__}: {exc}")
+    print(f"{'='*60}")
+    traceback.print_exc()
+    print(f"{'='*60}\n")
+    
     # Return safe generic message to client
     return _create_error_response(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

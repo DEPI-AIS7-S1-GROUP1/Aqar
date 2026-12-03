@@ -15,7 +15,7 @@ services:
       POSTGRES_PASSWORD: aqarai
       POSTGRES_DB: aqarai
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "${DB_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Runs only on the first start (empty volume). Enables pgvector.
