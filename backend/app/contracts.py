@@ -177,17 +177,16 @@ class Listing(BaseModel):
     collected_by: str
     verified_by: str | None = None
     area: str
-    developer: str
+    developer: str | None = None
     price_egp: float
     area_sqm: float
     delivery_date: date | None = None
-    down_payment_pct: float
-    years: int
-    frequency: Literal["monthly", "quarterly"]
+    down_payment_pct: float | None = None
+    years: int | None = None
+    frequency: Literal["monthly", "quarterly"] | None = None
     delivery_payment_pct: float | None = None
     maintenance_pct: float | None = None
     notes: str | None = None
-    # contracts-v2 additions:
     title: str | None = None
     unit_type: str | None = None
     bedrooms: int | None = None
@@ -241,6 +240,11 @@ class SearchResult(BaseModel):
     total: int
     results: list[Listing]
 
+class ImportReport(BaseModel):
+    accepted: int
+    rejected: int
+    errors: list[str]                  # "row 7: price_egp missing"
+    data_version: int
 
 class ListingPage(BaseModel):
     """Paginated listing results with limit/offset."""

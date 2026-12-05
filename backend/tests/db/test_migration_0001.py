@@ -30,6 +30,8 @@ MIGRATION = BACKEND / "app/db/migrations/versions/0001_listings_developers_payme
 MIGRATION_0003 = BACKEND / "app/db/migrations/versions/0003_listing_photos_and_fields.py"
 
 # Columns that are in the database but not in the contract, on purpose.
+# Made nullable later by migration 0006. In 0001 they are still NOT NULL.
+NULLABLE_SINCE_0006 = {"developer", "area_sqm", "down_payment_pct", "years", "frequency"}
 LISTING_HELPERS = {"missing_fields", "data_version"}
 PLAN_HELPERS = {"listing_id"}          # the reference to listings (task sheet step 2)
 
@@ -85,7 +87,7 @@ def listings_after_0003() -> dict[str, sa.Column]:
     return rec.tables["listings"]
 
 
-def _check_against(model, columns: dict[str, sa.Column], helpers: set[str], keys: set[str]):
+def _check_against(model, columns, helpers, keys):
     fields = model.model_fields
     assert set(columns) - helpers == set(fields), "columns must match the contract field by field"
     for name, info in fields.items():
@@ -93,9 +95,9 @@ def _check_against(model, columns: dict[str, sa.Column], helpers: set[str], keys
         if name in keys:
             assert not col.nullable      # primary key, see migration comment
             continue
-        assert col.nullable == (not info.is_required()), f"{name}: nullable must follow the contract"
+        if name not in NULLABLE_SINCE_0006:
+            assert col.nullable == (not info.is_required()), f"{name}: nullable must follow the contract"
         assert col.server_default is None, f"{name}: no database default (never 0 for unknown)"
-
 
 @NEEDS_S0_T3_4
 def test_listings_match_listing_contract(listings_after_0003):
