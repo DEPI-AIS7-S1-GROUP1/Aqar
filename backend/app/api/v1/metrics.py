@@ -3,7 +3,6 @@
 Exposes per-route latency statistics, error rates, and cache metrics.
 """
 
-import statistics
 from fastapi import APIRouter
 
 from app.core.cache import get_metrics

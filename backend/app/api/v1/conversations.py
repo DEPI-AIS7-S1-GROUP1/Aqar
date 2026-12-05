@@ -13,10 +13,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.contracts import ChatMessage, MessageRole, Mode, UnitCard
+from app.contracts import ChatMessage, Mode, SourceRef, UnitCard
 from app.core.auth import get_current_user, require_role
 from app.core.db import get_session
-from app.services.conversation_store import get_conversation_store, RealConversationStore
+from app.services.conversation_store import (
+    RealConversationStore,
+    get_conversation_store,
+)
 from app.services.interfaces import Agent, Finance, ListingRepo
 from app.services.registry import get_agent, get_finance, get_listing_repo
 
@@ -163,11 +166,19 @@ def build_unit_cards(
                 affordability=affordability
             ))
             
-        except Exception as e:
-            logger.error(f"Error building card for listing {listing_id}: {e}", exc_info=True)
+        except Exception:
+            logger.exception(f"Error building card for listing {listing_id}")
             continue
     
     return cards
+
+
+def _turn_sources(agent_turn) -> list[SourceRef] | None:
+    """The turn's source chips, or None. Agents built before contracts-v2.1 have none."""
+    sources = getattr(agent_turn, "sources", None)
+    if not isinstance(sources, list) or not sources:
+        return None
+    return [s if isinstance(s, SourceRef) else SourceRef.model_validate(s) for s in sources]
 
 
 # ---- API Endpoints ----
@@ -415,7 +426,8 @@ def send_message(
             conversation_id,
             "ai",
             agent_turn.reply_text,
-            agent_turn.card_listing_ids
+            agent_turn.card_listing_ids,
+            sources=_turn_sources(agent_turn),
         )
         logger.info(f"AI response stored for conversation {conversation_id}")
     else:
@@ -445,7 +457,8 @@ def send_message(
             role=msg.role,
             text=msg.text,
             created_at=msg.created_at,
-            cards=cards
+            cards=cards,
+            sources=msg.sources,
         ))
     
     return ConversationView(

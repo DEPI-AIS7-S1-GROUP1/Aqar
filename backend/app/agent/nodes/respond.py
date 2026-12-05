@@ -131,6 +131,7 @@ def respond_node(state: Mapping[str, Any], *, deps: Any | None = None) -> dict[s
         # response somehow reaches this final boundary, fail closed and never leak it.
         failed_state = increment_guard_rejection(increment_guard_rejection(lead_state))
         updated["reply_text"] = SAFE_FALLBACK
+        updated["sources"] = None  # the fallback is not built from any source
         updated["lead_state"] = failed_state
         updated["guard_fallback"] = True
         return updated

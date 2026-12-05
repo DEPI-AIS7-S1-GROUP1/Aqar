@@ -4,6 +4,8 @@ import os
 from datetime import UTC, date, datetime
 
 import pytest
+from sqlalchemy import create_engine, text
+
 from app.db.importer import (
     clean_delivery_date,
     clean_frequency,
@@ -12,7 +14,6 @@ from app.db.importer import (
     import_rows,
     row_to_listing,
 )
-from sqlalchemy import create_engine, text
 
 GOOD_ROW = {
     "listing_id": "TEST-001",

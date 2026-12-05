@@ -4,7 +4,6 @@ This is a reference implementation - NOT to be used directly.
 The actual integration should be done in app/main.py.
 """
 
-from fastapi import FastAPI
 
 # This is how error handlers should be registered in main.py:
 #

@@ -6,9 +6,10 @@ Tests verify:
 3. Missing listing ID returns 404
 """
 
-import pytest
-from fastapi.testclient import TestClient
+from datetime import UTC
 from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
 
 from app.contracts import Listing, ListingPage, SearchQuery
 from app.main import app
@@ -223,12 +224,12 @@ class TestGetListingById:
 
     def test_existing_listing_returns_200(self):
         """Verify existing listing returns 200 with listing data."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         mock_listing = Listing(
             listing_id="TEST-001",
             source_url="https://example.com/test",
-            collected_at=datetime.now(timezone.utc),
+            collected_at=datetime.now(UTC),
             collected_by="Test",
             verified_by=None,
             area="new_cairo",
@@ -303,12 +304,12 @@ class TestResponseContracts:
 
     def test_listing_page_structure(self):
         """Verify ListingPage response has correct structure."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         mock_listing = Listing(
             listing_id="TEST-001",
             source_url="https://example.com/test",
-            collected_at=datetime.now(timezone.utc),
+            collected_at=datetime.now(UTC),
             collected_by="Test",
             verified_by=None,
             area="new_cairo",
@@ -352,12 +353,12 @@ class TestResponseContracts:
 
     def test_unknown_values_as_null(self):
         """Verify unknown values are null, never 0."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         mock_listing = Listing(
             listing_id="TEST-001",
             source_url="https://example.com/test",
-            collected_at=datetime.now(timezone.utc),
+            collected_at=datetime.now(UTC),
             collected_by="Test",
             verified_by=None,
             area="new_cairo",

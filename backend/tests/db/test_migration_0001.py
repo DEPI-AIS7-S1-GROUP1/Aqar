@@ -159,7 +159,8 @@ def engine():
     eng = sa.create_engine(url)
     _alembic("downgrade", "base")
     _alembic("upgrade", "head")
-    _alembic("downgrade", "-1")
+    # "-1" is ambiguous below the 0007 merge revision; step back to 0001 instead.
+    _alembic("downgrade", "0001")
     _alembic("upgrade", "head")
     yield eng
     _alembic("downgrade", "base")

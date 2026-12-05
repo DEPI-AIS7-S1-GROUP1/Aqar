@@ -13,6 +13,16 @@ import type {
   User,
 } from "@/lib/types";
 import { AREAS } from "@/lib/format";
+
+// English names returned by the backend's GET /listings/meta/areas.
+const AREA_NAMES_EN: Record<string, string> = {
+  new_cairo: "New Cairo",
+  sheikh_zayed: "Sheikh Zayed",
+  october_6: "6th of October",
+  new_capital: "New Administrative Capital",
+  mostakbal_city: "Mostakbal City",
+  north_coast_ras_el_hekma: "North Coast – Ras El Hekma",
+};
 import {
   emptySlots,
   loadState,
@@ -294,8 +304,9 @@ export async function mockRequest<T>(
     result = authResponse(state, u!);
   } else if (method === "GET" && p === "/auth/me") {
     result = publicUser(currentUser(state, token));
-  } else if (method === "GET" && p === "/areas") {
-    result = AREAS.map((a) => a.key);
+  } else if (method === "GET" && p === "/listings/meta/areas") {
+    // Same shape as the backend: [{ id, name_en }]. Must stay above the /listings/:id branch.
+    result = AREAS.map((a) => ({ id: a.key, name_en: AREA_NAMES_EN[a.key] ?? a.key }));
   } else if (method === "GET" && p === "/listings") {
     const area = q.get("area");
     const minP = q.get("min_price") ? Number(q.get("min_price")) : null;

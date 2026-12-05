@@ -18,6 +18,8 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Protocol
 
+from app.core.switches import use_real
+
 
 class ListingViewStore(Protocol):
     def record(self, listing_id: str, user_id: str | None) -> None: ...
@@ -75,6 +77,6 @@ def _fake_store() -> InMemoryListingViewStore:
 
 def get_listing_view_store() -> ListingViewStore:
     """Real store when USE_REAL_LEADS=1, otherwise the in-memory fake."""
-    if os.getenv("USE_REAL_LEADS") == "1":
+    if use_real("USE_REAL_LEADS"):
         return PostgresListingViewStore()
     return _fake_store()

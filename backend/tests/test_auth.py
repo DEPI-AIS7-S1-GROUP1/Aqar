@@ -3,18 +3,19 @@
 Covers signup, login, token validation, and role-based access control.
 """
 
+import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Annotated
 
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import router as auth_router
 from app.core.auth import create_access_token, hash_password, require_role
-from app.core.db import get_session
 from app.core.errors import register_exception_handlers
 
 
@@ -27,7 +28,7 @@ def app() -> FastAPI:
     
     # Add a broker-only test route
     @test_app.get("/broker-only")
-    def broker_only_route(user: dict = require_role("broker")):
+    def broker_only_route(user: Annotated[dict, Depends(require_role("broker"))]):
         return {"message": "Broker access granted", "user_id": user["user_id"]}
     
     return test_app
@@ -42,6 +43,8 @@ def client(app: FastAPI) -> TestClient:
 @pytest.fixture
 def db_session() -> Session:
     """Create test database session."""
+    if not os.getenv("DATABASE_URL"):
+        pytest.skip("needs DATABASE_URL (a Postgres migrated with alembic upgrade head)")
     from app.core.db import SessionLocal
     session = SessionLocal()
     try:
@@ -146,7 +149,7 @@ def test_login_success(client: TestClient, db_session: Session, clean_test_users
             "name": "Test User",
             "password_hash": password_hash,
             "role": "customer",
-            "created_at": datetime.now(timezone.utc),
+            "created_at": datetime.now(UTC),
         }
     )
     db_session.commit()
@@ -183,7 +186,7 @@ def test_login_wrong_password_returns_401(client: TestClient, db_session: Sessio
             "name": "Test User",
             "password_hash": password_hash,
             "role": "customer",
-            "created_at": datetime.now(timezone.utc),
+            "created_at": datetime.now(UTC),
         }
     )
     db_session.commit()
@@ -238,7 +241,7 @@ def test_broker_only_route_allows_broker(app: FastAPI, db_session: Session, clea
             "name": "Broker User",
             "password_hash": password_hash,
             "role": "broker",
-            "created_at": datetime.now(timezone.utc),
+            "created_at": datetime.now(UTC),
         }
     )
     db_session.commit()
@@ -276,7 +279,7 @@ def test_broker_only_route_returns_403_for_customer(app: FastAPI, db_session: Se
             "name": "Customer User",
             "password_hash": password_hash,
             "role": "customer",
-            "created_at": datetime.now(timezone.utc),
+            "created_at": datetime.now(UTC),
         }
     )
     db_session.commit()
@@ -342,7 +345,7 @@ def test_get_me_returns_user_profile(client: TestClient, db_session: Session, cl
             "name": "Test User",
             "password_hash": password_hash,
             "role": "customer",
-            "created_at": datetime.now(timezone.utc),
+            "created_at": datetime.now(UTC),
         }
     )
     db_session.commit()
@@ -382,7 +385,7 @@ def test_get_me_is_new_false_with_conversation(client: TestClient, db_session: S
             "name": "Test User",
             "password_hash": password_hash,
             "role": "customer",
-            "created_at": datetime.now(timezone.utc),
+            "created_at": datetime.now(UTC),
         }
     )
     
@@ -396,9 +399,9 @@ def test_get_me_is_new_false_with_conversation(client: TestClient, db_session: S
         {
             "conversation_id": conv_id,
             "user_id": user_id,
-            "mode": "search",
-            "created_at": datetime.now(timezone.utc),
-            "updated_at": datetime.now(timezone.utc),
+            "mode": "AI_ACTIVE",
+            "created_at": datetime.now(UTC),
+            "updated_at": datetime.now(UTC),
         }
     )
     db_session.commit()

@@ -26,9 +26,11 @@ services:
         value: gemini
       - key: GEMINI_API_KEY
         sync: false
+      - key: GEMINI_MODEL        # optional override; the code default is gemini-3.5-flash
+        value: gemini-3.5-flash
       - key: GROQ_API_KEY
         sync: false
-      # Switches read as the string "1" by app/services/registry.py. Flip on Fri 4 Dec.
+      # Switches: "1", "true" or "yes" (any case) = real (app/core/switches.py). Flip on Fri 4 Dec.
       - key: USE_REAL_LISTINGS
         value: "0"
       - key: USE_REAL_FINANCE

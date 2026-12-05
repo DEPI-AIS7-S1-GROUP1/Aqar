@@ -8,14 +8,13 @@ Provides:
 - Exception safety for all request types
 """
 
-import json
 import logging
 import re
 import time
 import uuid
 from collections import defaultdict
+from collections.abc import Callable
 from threading import Lock
-from typing import Callable
 
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware

@@ -19,6 +19,7 @@ from app.contracts import (
     PlanResult,
     SearchQuery,
     Slots,
+    SourceRef,
 )
 
 
@@ -80,6 +81,7 @@ class ConversationStore(Protocol):
         role: MessageRole,
         text: str,
         card_listing_ids: list[str] | None = None,
+        sources: list[SourceRef] | None = None,
     ) -> ChatMessage:
         ...
 
@@ -113,6 +115,8 @@ class AgentTurn:
 
     reply_text: str
     card_listing_ids: list[str]
+    # contracts-v2.1: chips for a RAG answer; None when the reply used no sources.
+    sources: list[SourceRef] | None = None
     mode: Mode
     lead_state: LeadState
 

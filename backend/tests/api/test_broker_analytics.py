@@ -8,6 +8,8 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app.api.v1.broker import broker_only
 from app.contracts import AnalyticsResult, CountItem
 from app.core.auth import get_current_user
@@ -21,7 +23,6 @@ from app.services.analytics import (
     get_analytics_repo,
     read_runtime_metrics,
 )
-from fastapi.testclient import TestClient
 
 BROKER = {"user_id": "broker_1", "email": "b@example.test", "role": "broker"}
 CUSTOMER = {"user_id": "cust_1", "email": "c@example.test", "role": "customer"}

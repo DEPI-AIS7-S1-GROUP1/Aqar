@@ -6,15 +6,20 @@ Includes rate limiting on login to prevent brute force attacks.
 
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.auth import create_access_token, get_current_user, hash_password, verify_password
+from app.core.auth import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
 from app.core.db import get_session
 
 logger = logging.getLogger(__name__)
@@ -30,7 +35,7 @@ RATE_LIMIT_WINDOW_SECONDS = 60
 def check_rate_limit(request: Request) -> None:
     """Enforce rate limiting on login attempts."""
     client_ip = request.client.host if request.client else "unknown"
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     
     # Clean expired entries
     if client_ip in _rate_limit_store:
@@ -179,7 +184,7 @@ def signup(
             "name": data.name,
             "password_hash": password_hash,
             "role": data.role,
-            "created_at": datetime.now(timezone.utc),
+            "created_at": datetime.now(UTC),
         }
     )
     db.commit()

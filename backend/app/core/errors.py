@@ -6,7 +6,6 @@ and request IDs for traceability.
 
 import logging
 import uuid
-from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError

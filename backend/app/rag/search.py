@@ -12,17 +12,19 @@ This is the ``Rag`` interface from the Sprint 2 contract pack (Appendix C). Memb
 from __future__ import annotations
 
 import os
+
+# Thread-local storage for cache hit status
+import threading
 from functools import lru_cache
 from pathlib import Path
 
+from app.core.cache import get_cache, record_hit, record_miss
+from app.core.switches import use_real
 from app.rag.docs import chunk_doc, load_docs
 from app.rag.embeddings import Embedder, GeminiEmbedder, HashEmbedder
 from app.rag.models import RagHit
 from app.rag.store import InMemoryStore, PgVectorStore, VectorStore
-from app.core.cache import get_cache, record_hit, record_miss
 
-# Thread-local storage for cache hit status
-import threading
 _context = threading.local()
 
 
@@ -126,7 +128,7 @@ def build_memory_index(root: Path = DOCS_ROOT, embedder: Embedder | None = None,
 @lru_cache(maxsize=1)
 def get_rag() -> Rag:
     min_score = float(os.getenv("RAG_MIN_SCORE") or 0.0)  # empty in .env = keep all hits
-    if os.getenv("USE_REAL_RAG") == "1":
+    if use_real("USE_REAL_RAG"):
         return Rag(PgVectorStore(), GeminiEmbedder(), min_score=min_score)
     embedder = HashEmbedder()
     return Rag(build_memory_index(DOCS_ROOT, embedder), embedder, min_score=min_score)

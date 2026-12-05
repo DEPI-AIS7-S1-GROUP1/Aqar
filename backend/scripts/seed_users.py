@@ -16,7 +16,7 @@ Usage:
 import os
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Add backend directory to path for imports
@@ -111,7 +111,7 @@ def seed_users() -> None:
                     "name": user_data["name"],
                     "password_hash": password_hash,
                     "role": user_data["role"],
-                    "created_at": datetime.now(timezone.utc),
+                    "created_at": datetime.now(UTC),
                 }
             )
             
@@ -122,7 +122,7 @@ def seed_users() -> None:
         
         print(f"\n🎉 Seed complete: {created_count} users created, {skipped_count} skipped")
         
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - roll back and exit on any seeding error
         db.rollback()
         print(f"\n❌ Error seeding users: {e}")
         sys.exit(1)

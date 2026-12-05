@@ -7,6 +7,10 @@ from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, Field, model_validator
 
+# Bump on every change after the contracts-v1 tag (README "Contracts change rule").
+# v2.1: SourceRef + optional ChatMessage.sources (RAG source chips).
+CONTRACTS_VERSION = "v2.1"
+
 # ---- lead models (Manal) ----
 # S0-T3-2. Source: AqarAI-Architecture.docx, sections "LeadState", "Handoff protocol", "LeadBrief".
 # RULE: unknown = None, never 0.  (0 means the customer really said zero.)
@@ -274,6 +278,12 @@ class CompareResult(BaseModel):
     items: list[UnitCard]
 
 
+class SourceRef(BaseModel):
+    """One source chip under an AI answer (contracts-v2.1)."""
+    title: str
+    url: str
+
+
 class ChatMessage(BaseModel):
     """Chat message with optional unit cards."""
     message_id: str
@@ -281,6 +291,8 @@ class ChatMessage(BaseModel):
     text: str
     created_at: datetime
     cards: list[UnitCard] = []
+    # contracts-v2.1: sources of a RAG answer. None = no chips.
+    sources: list[SourceRef] | None = None
 
 
 class ChatTurnRequest(BaseModel):

@@ -1,4 +1,5 @@
 import pytest
+
 from app.agent.nodes import ask, router
 from app.agent.nodes.score import (
     band_for_score,

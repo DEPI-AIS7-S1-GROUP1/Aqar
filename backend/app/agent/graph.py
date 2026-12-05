@@ -18,7 +18,7 @@ from app.agent.nodes.respond import respond_node
 from app.agent.nodes.router import route_node
 from app.agent.nodes.score import score_node
 from app.agent.nodes.validate import validate_node
-from app.contracts import LeadState, Mode
+from app.contracts import LeadState, Mode, SourceRef
 from app.services.interfaces import AgentTurn
 
 
@@ -30,6 +30,7 @@ class _AgentState(TypedDict, total=False):
     lead_state: LeadState
     reply_text: str
     card_listing_ids: list[str]
+    sources: list[SourceRef] | None
     slot_patch: Any
     asking_attempts: int
     ask_slot: str | None
@@ -111,6 +112,7 @@ class RealAgent:
             "lead_state": lead_state,
             "reply_text": "",
             "card_listing_ids": [],
+            "sources": None,
             "slot_patch": None,
             "question": None,
             "ask_slot": None,
@@ -150,6 +152,7 @@ class RealAgent:
         turn = AgentTurn()
         turn.reply_text = str(state.get("reply_text", ""))
         turn.card_listing_ids = list(state.get("card_listing_ids", []))
+        turn.sources = list(state.get("sources") or []) or None
         turn.lead_state = lead_state
         turn.mode = lead_state.mode
         return turn

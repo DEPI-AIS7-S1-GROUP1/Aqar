@@ -49,7 +49,7 @@ class SearchCache:
                 self._client = redis.from_url(self.redis_url, decode_responses=True)
                 # Test connection
                 self._client.ping()
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - any Redis failure disables the cache
                 self._disabled = True
                 if not self._logged_unavailable:
                     logger.warning(f"Redis unavailable, search cache disabled: {e}")
@@ -76,7 +76,7 @@ class SearchCache:
             cached = client.get(key)
             if cached:
                 return json.loads(cached)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a cache error must never fail a search
             if not self._logged_unavailable:
                 logger.warning(f"Redis get failed, continuing without cache: {e}")
                 self._logged_unavailable = True
@@ -92,7 +92,7 @@ class SearchCache:
         try:
             serialized = json.dumps(results, ensure_ascii=False)
             client.setex(key, self.ttl, serialized)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a cache error must never fail a search
             if not self._logged_unavailable:
                 logger.warning(f"Redis set failed, continuing without cache: {e}")
                 self._logged_unavailable = True

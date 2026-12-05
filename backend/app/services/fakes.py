@@ -4,7 +4,7 @@ Each fake reads from frontend/mocks/*.json and returns fixed data.
 """
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.contracts import (
@@ -20,6 +20,7 @@ from app.contracts import (
     PlanResult,
     SearchQuery,
     Slots,
+    SourceRef,
 )
 
 MOCKS_DIR = Path(__file__).parent.parent.parent.parent / "frontend" / "mocks"
@@ -112,14 +113,16 @@ class FakeConversationStore:
         role: MessageRole,
         text: str,
         card_listing_ids: list[str] | None = None,
+        sources: list[SourceRef] | None = None,
     ) -> ChatMessage:
         """Add a message."""
         return ChatMessage(
             message_id="fake-msg-id",
             role=role,
             text=text,
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
             cards=[],
+            sources=sources or None,
         )
 
     def messages(
@@ -134,7 +137,6 @@ class FakeConversationStore:
 
     def set_mode(self, conversation_id: str, mode: Mode) -> None:
         """Set conversation mode."""
-        pass
 
 
 class FakeLeadStore:
@@ -142,15 +144,12 @@ class FakeLeadStore:
 
     def upsert_from_state(self, state: LeadState) -> None:
         """Update lead from state."""
-        pass
 
     def add_event(self, lead_id: str, delta: int, reason: str) -> None:
         """Add a scoring event."""
-        pass
 
     def save_handoff(self, brief: LeadBrief) -> None:
         """Save handoff brief."""
-        pass
 
 
 class FakeAgent:
@@ -158,13 +157,14 @@ class FakeAgent:
 
     def run_turn(self, conversation_id: str, text: str):
         """Run a conversation turn (mock)."""
-        from app.services.interfaces import AgentTurn
         from app.contracts import LeadState
+        from app.services.interfaces import AgentTurn
         
         # Return a minimal AgentTurn for testing
         turn = AgentTurn()
         turn.reply_text = "هذا رد تجريبي من الوكيل المزيف"
         turn.card_listing_ids = []
+        turn.sources = None
         turn.mode = Mode.AI_ACTIVE
         turn.lead_state = LeadState(
             conversation_id=conversation_id,
@@ -175,4 +175,3 @@ class FakeAgent:
 
     def resume_after_takeover(self, conversation_id: str, broker_id: str) -> None:
         """Resume after broker takeover."""
-        pass

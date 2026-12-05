@@ -4,10 +4,9 @@ All configuration is loaded from environment variables.
 Supports a local .env file without requiring it to be committed.
 """
 
-import os
 from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -82,7 +81,7 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
         return [self.CORS_ORIGINS]
 
-    def model_post_init(self, __context: Any) -> None:
+    def model_post_init(self, context: Any, /) -> None:
         """Validate critical settings after initialization."""
         # Warn if JWT_SECRET is not set (but don't fail - allow development mode)
         if not self.JWT_SECRET:

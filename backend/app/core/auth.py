@@ -5,7 +5,7 @@ for protecting routes with authentication and role-based access control.
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import jwt
@@ -68,7 +68,7 @@ def create_access_token(user_id: str, role: str) -> str:
     Returns:
         Encoded JWT token string
     """
-    expiry = datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRY_HOURS)
+    expiry = datetime.now(UTC) + timedelta(hours=JWT_EXPIRY_HOURS)
     
     payload = {
         "sub": user_id,

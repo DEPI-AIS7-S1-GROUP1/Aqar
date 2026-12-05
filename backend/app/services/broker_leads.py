@@ -22,7 +22,6 @@ Rules: unknown is None, never 0. Nothing here logs slots, briefs or message text
 
 from __future__ import annotations
 
-import os
 import threading
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -34,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from app.contracts import Band, LeadBrief, LeadSummary, Mode
 from app.core.db import get_session
+from app.core.switches import use_real
 
 TAKEOVER_FROM = frozenset({Mode.AI_ACTIVE, Mode.HANDOFF_PENDING})
 RELEASE_FROM = frozenset({Mode.HUMAN_ACTIVE})
@@ -254,6 +254,6 @@ _FAKE = FakeBrokerLeadRepo.seeded()
 
 def get_broker_lead_repo(db: Annotated[Session, Depends(get_session)]) -> BrokerLeadRepo:
     """Real repo when USE_REAL_LEADS=1, otherwise the seeded in-memory fake."""
-    if os.getenv("USE_REAL_LEADS") == "1":
+    if use_real("USE_REAL_LEADS"):
         return RealBrokerLeadRepo(db)
     return _FAKE

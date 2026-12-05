@@ -6,7 +6,7 @@ from pathlib import Path
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from app.core.db import get_session, get_engine
+from app.core.db import get_engine, get_session
 
 
 def main():

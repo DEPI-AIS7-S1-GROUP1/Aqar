@@ -8,12 +8,13 @@ from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app.api.v1.broker import broker_only
 from app.contracts import Band, ChatMessage, LeadBrief, LeadSummary, Mode
 from app.main import app
 from app.services.broker_leads import FakeBrokerLeadRepo, get_broker_lead_repo
 from app.services.registry import get_agent, get_conversation_store
-from fastapi.testclient import TestClient
 
 BROKER = {"user_id": "broker_1", "email": "b@example.test", "role": "broker"}
 

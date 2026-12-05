@@ -3,16 +3,17 @@
 Provides database-backed conversation and message persistence.
 """
 
+import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
-from app.contracts import ChatMessage, MessageRole, Mode
+from app.contracts import ChatMessage, MessageRole, Mode, SourceRef
 from app.core.db import get_session
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,7 @@ class RealConversationStore:
             conversation_id: Newly created conversation ID
         """
         conversation_id = f"conv_{uuid.uuid4().hex[:16]}"
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         
         self.db.execute(
             sql_text("""
@@ -61,6 +62,7 @@ class RealConversationStore:
         role: MessageRole,
         text: str,
         card_listing_ids: list[str] | None = None,
+        sources: list[SourceRef] | None = None,
     ) -> ChatMessage:
         """Add a message to a conversation.
         
@@ -69,17 +71,21 @@ class RealConversationStore:
             role: Message role (user, ai, broker, system)
             text: Message text content
             card_listing_ids: Optional list of listing IDs for unit cards
+            sources: Optional source chips of a RAG answer (None = no chips)
             
         Returns:
             ChatMessage with generated ID and timestamp
         """
         message_id = f"msg_{uuid.uuid4().hex[:16]}"
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
+        sources = list(sources) if sources else None
         
         self.db.execute(
             sql_text("""
-                INSERT INTO messages (message_id, conversation_id, role, text, card_listing_ids, created_at)
-                VALUES (:message_id, :conversation_id, :role, :text, :card_listing_ids, :created_at)
+                INSERT INTO messages
+                    (message_id, conversation_id, role, text, card_listing_ids, sources, created_at)
+                VALUES (:message_id, :conversation_id, :role, :text, :card_listing_ids,
+                        CAST(:sources AS jsonb), :created_at)
             """),
             {
                 "message_id": message_id,
@@ -87,6 +93,7 @@ class RealConversationStore:
                 "role": role,
                 "text": text,
                 "card_listing_ids": card_listing_ids,
+                "sources": json.dumps([s.model_dump() for s in sources]) if sources else None,
                 "created_at": now,
             }
         )
@@ -100,6 +107,7 @@ class RealConversationStore:
             text=text,
             created_at=now,
             cards=[],  # Cards are built separately in API layer
+            sources=sources,
         )
 
     def messages(
@@ -117,7 +125,7 @@ class RealConversationStore:
         if after is None:
             result = self.db.execute(
                 sql_text("""
-                    SELECT message_id, role, text, card_listing_ids, created_at
+                    SELECT message_id, role, text, card_listing_ids, sources, created_at
                     FROM messages
                     WHERE conversation_id = :conversation_id
                     ORDER BY created_at ASC
@@ -128,7 +136,7 @@ class RealConversationStore:
             # Get messages created after the specified message
             result = self.db.execute(
                 sql_text("""
-                    SELECT m.message_id, m.role, m.text, m.card_listing_ids, m.created_at
+                    SELECT m.message_id, m.role, m.text, m.card_listing_ids, m.sources, m.created_at
                     FROM messages m
                     WHERE m.conversation_id = :conversation_id
                       AND m.created_at > (
@@ -147,6 +155,7 @@ class RealConversationStore:
                 text=row.text,
                 created_at=row.created_at,
                 cards=[],  # Cards are built separately in API layer
+                sources=row.sources or None,
             ))
         
         return messages
@@ -186,7 +195,7 @@ class RealConversationStore:
         Raises:
             HTTPException: 404 if conversation not found
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         
         result = self.db.execute(
             sql_text("""
