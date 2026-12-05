@@ -1,0 +1,111 @@
+"""Deterministic conversation routing with explicit priority ordering."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from app.contracts import Band, Intent, LeadState, Slots
+
+HANDOFF = "handoff"
+MATCH = "match"
+ANSWER = "answer"
+ASK = "ask"
+
+
+def _intent_value(intent: Any) -> str | None:
+    if isinstance(intent, Intent):
+        return intent.value
+    return str(intent) if intent is not None else None
+
+
+def _confirmed(value: Any) -> bool:
+    return bool(value is not None and value.confirmed and value.value is not None)
+
+
+def _asking_attempts(state: Mapping[str, Any]) -> int:
+    for key in ("asking_attempts", "ask_attempts"):
+        value = state.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return 0
+
+
+def _is_hot_eligible(lead_state: LeadState) -> bool:
+    if lead_state.score.band != Band.HOT:
+        return False
+    if any(entry.status == "not_fit" for entry in lead_state.affordability):
+        return False
+    timeline = lead_state.slots.timeline
+    return not (timeline.confirmed and timeline.value == "12m+")
+
+
+def route_conversation(
+    state: LeadState | Mapping[str, Any],
+    intent: Intent | str | None = None,
+    *,
+    sensitive_topic: bool = False,
+    ai_failure: bool = False,
+    asking_attempts: int | None = None,
+) -> str:
+    """Return one of handoff, match, answer or ask in the required priority order."""
+    graph_state: Mapping[str, Any] = state if isinstance(state, Mapping) else {}
+    lead_state = state if isinstance(state, LeadState) else graph_state.get("lead_state")
+    if not isinstance(lead_state, LeadState):
+        slots = graph_state.get("slots")
+        if not isinstance(slots, Slots):
+            slots = Slots()
+        score = graph_state.get("score")
+        lead_state = LeadState(
+            conversation_id=str(graph_state.get("conversation_id", "unknown")),
+            lead_id="router-state",
+            slots=slots,
+        )
+        if score is not None and hasattr(score, "band"):
+            lead_state.score = score
+
+    patch = graph_state.get("slot_patch")
+    resolved_intent = intent or graph_state.get("intent") or getattr(patch, "intent", None)
+    intent_value = _intent_value(resolved_intent)
+    attempts = asking_attempts if asking_attempts is not None else _asking_attempts(graph_state)
+
+    is_sensitive = sensitive_topic or graph_state.get("sensitive_topic") is True
+    flags = graph_state.get("flags", ())
+    if isinstance(flags, (list, tuple, set)) and "sensitive_topic" in flags:
+        is_sensitive = True
+    is_ai_failure = ai_failure or graph_state.get("ai_failure") is True
+    failure_flags = graph_state.get("failures")
+    if isinstance(failure_flags, Mapping) and failure_flags.get("ai_failure"):
+        is_ai_failure = True
+
+    # Priority 1: HANDOFF
+    if intent_value == Intent.HUMAN_REQUEST.value:
+        return HANDOFF
+    if intent_value == Intent.VISIT_OR_RESERVE.value and _is_hot_eligible(lead_state):
+        return HANDOFF
+    if is_sensitive or is_ai_failure:
+        return HANDOFF
+    if intent_value in {"visit", Intent.VISIT_OR_RESERVE.value} and attempts >= 2:
+        return HANDOFF
+
+    # Priority 2: MATCH
+    slots = lead_state.slots
+    if (
+        _confirmed(slots.areas)
+        and bool(slots.areas.value)
+        and _confirmed(slots.down_payment_available_egp)
+        and _confirmed(slots.monthly_capacity_egp)
+    ):
+        return MATCH
+
+    # Priority 3: ANSWER
+    if intent_value in {Intent.INFO.value, Intent.OBJECTION.value}:
+        return ANSWER
+
+    # Priority 4: ASK
+    return ASK
+
+
+def route_node(state: Mapping[str, Any]) -> str:
+    """LangGraph conditional-edge adapter."""
+    return route_conversation(state)

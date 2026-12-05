@@ -1,0 +1,27 @@
+# Deterministic lead score configuration. Unknown or unconfirmed slots add no points.
+timeline:
+  "0-3m": 30
+  "3-12m": 15
+  "12m+": 0
+down_payment_confirmed: 10
+monthly_installment_confirmed: 10
+area_confirmed: 5
+affordability:
+  fit: 25
+  tight: 10
+  not_fit: -20
+  unknown: 0
+visit_request: 20
+bands:
+  cold:
+    minimum: null
+    maximum_exclusive: 40
+  warm:
+    minimum: 40
+    maximum_exclusive: 70
+  hot:
+    minimum: 70
+    maximum: null
+hot_classification_blockers:
+  - not_fit
+  - 12m+
