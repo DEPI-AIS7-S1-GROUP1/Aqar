@@ -74,7 +74,13 @@ class GeminiEmbedder:
         for attempt in range(len(delays) + 1):
             try:
                 resp = self._get_client().embeddings.create(model=self.model, input=batch)
-                data = sorted(resp.data, key=lambda d: d.index)
+                data = list(resp.data)
+                # Gemini's OpenAI-compatible endpoint may leave ``index`` empty; then the
+                # response order is the input order. Sort only when every index is set.
+                if all(getattr(d, "index", None) is not None for d in data):
+                    data.sort(key=lambda d: d.index)
+                if len(data) != len(batch):
+                    raise RuntimeError(f"embedding API returned {len(data)} vectors for {len(batch)} texts")
                 return [normalise(d.embedding) for d in data]
             except (openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError):
                 if attempt == len(delays):

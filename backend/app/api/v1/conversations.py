@@ -228,46 +228,45 @@ def create_conversation(
 
 @router.get(
     "/mine",
-    response_model=list[ConversationView],
-    summary="Get my conversations",
-    description="Get all conversations for the authenticated customer. Customer only.",
+    response_model=ConversationView,
+    summary="Get my conversation",
+    description=(
+        "The authenticated customer's latest conversation. 404 when there is none yet: "
+        "the frontend then calls POST /conversations. Customer only."
+    ),
     responses={
-        200: {"description": "Conversations retrieved"},
+        200: {"description": "Latest conversation"},
         401: {"description": "Not authenticated"},
         403: {"description": "Not a customer"},
+        404: {"description": "No conversation yet"},
     },
     tags=["conversations"],
 )
-def get_my_conversations(
+def get_my_conversation(
     user: Annotated[dict, Depends(require_role("customer"))],
     db: Annotated[Session, Depends(get_session)],
     store: Annotated[RealConversationStore, Depends(get_conversation_store)],
-) -> list[ConversationView]:
-    """Get authenticated customer's conversations."""
-    # Query conversations for this user, ordered by most recent first
-    result = db.execute(
+) -> ConversationView:
+    """The customer's most recent conversation (frontend/lib/api.ts myConversation)."""
+    row = db.execute(
         text("""
-            SELECT conversation_id 
-            FROM conversations 
-            WHERE user_id = :user_id 
-            ORDER BY updated_at DESC
+            SELECT conversation_id
+            FROM conversations
+            WHERE user_id = :user_id
+            ORDER BY updated_at DESC, created_at DESC
+            LIMIT 1
         """),
         {"user_id": user["user_id"]}
-    ).fetchall()
-    
-    # Build ConversationView for each
-    views = []
-    for row in result:
-        messages = store.messages(row.conversation_id)
-        mode = store.get_mode(row.conversation_id)
-        views.append(ConversationView(
-            conversation_id=row.conversation_id,
-            mode=mode,
-            messages=messages
-        ))
-    
-    logger.info(f"Retrieved {len(views)} conversations for user {user['user_id']}")
-    return views
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail="No conversation yet")
+
+    return ConversationView(
+        conversation_id=row.conversation_id,
+        mode=store.get_mode(row.conversation_id),
+        messages=store.messages(row.conversation_id),
+    )
 
 
 @router.get(

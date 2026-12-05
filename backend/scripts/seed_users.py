@@ -23,6 +23,10 @@ from pathlib import Path
 backend_path = Path(__file__).parent.parent
 sys.path.insert(0, str(backend_path))
 
+from app.core.env import load_repo_env
+
+load_repo_env()  # repo-root .env; variables already set win
+
 from sqlalchemy import text
 
 from app.core.auth import hash_password

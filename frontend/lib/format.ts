@@ -56,6 +56,7 @@ export const AREAS: { key: string; label: string; short: string }[] = [
     label: "الساحل الشمالي - رأس الحكمة",
     short: "الساحل",
   },
+  { key: "maadi", label: "المعادي", short: "المعادي" },
 ];
 
 export function areaLabel(key: string | null | undefined): string {

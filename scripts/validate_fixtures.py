@@ -21,6 +21,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
+from app.core.env import load_repo_env
+
+load_repo_env()  # repo-root .env; variables already set win
+
 from app.contracts import (
     AffordabilityResult,
     LeadBrief,

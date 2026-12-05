@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from app.contracts import Band, Intent, LeadState, Slots
+from app.contracts import Band, Intent, LeadState, SlotPatch, Slots
 
 HANDOFF = "handoff"
 MATCH = "match"
@@ -21,6 +21,12 @@ def _intent_value(intent: Any) -> str | None:
 
 def _confirmed(value: Any) -> bool:
     return bool(value is not None and value.confirmed and value.value is not None)
+
+
+def _gives_slot_value(patch: Any) -> bool:
+    if not isinstance(patch, SlotPatch):
+        return False
+    return any(value is not None for name, value in patch if name != "intent")
 
 
 def _asking_attempts(state: Mapping[str, Any]) -> int:
@@ -88,7 +94,14 @@ def route_conversation(
     if intent_value in {"visit", Intent.VISIT_OR_RESERVE.value} and attempts >= 2:
         return HANDOFF
 
-    # Priority 2: MATCH
+    # Priority 2: ANSWER. A question or objection that gives no slot value is answered
+    # from the guides, even after the slots are complete (e.g. "سوديك كويسة؟").
+    # A message that gives a slot value is the customer answering our question (even
+    # if extraction labelled it info), so it goes on to MATCH or ASK.
+    if intent_value in {Intent.INFO.value, Intent.OBJECTION.value} and not _gives_slot_value(patch):
+        return ANSWER
+
+    # Priority 3: MATCH
     slots = lead_state.slots
     if (
         _confirmed(slots.areas)
@@ -97,10 +110,6 @@ def route_conversation(
         and _confirmed(slots.monthly_capacity_egp)
     ):
         return MATCH
-
-    # Priority 3: ANSWER
-    if intent_value in {Intent.INFO.value, Intent.OBJECTION.value}:
-        return ANSWER
 
     # Priority 4: ASK
     return ASK

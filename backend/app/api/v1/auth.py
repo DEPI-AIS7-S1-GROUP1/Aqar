@@ -66,7 +66,12 @@ class SignupRequest(BaseModel):
     email: EmailStr = Field(..., description="User email address", examples=["user@example.com"])
     password: str = Field(..., min_length=8, description="Password (min 8 characters)", examples=["SecurePass123"])
     name: str = Field(..., min_length=1, max_length=100, description="Full name", examples=["John Smith"])
-    role: str = Field(..., pattern="^(customer|broker)$", description="User role", examples=["customer"])
+    # Public signup always creates a customer. Brokers are created only by
+    # scripts/seed_users.py, so a "role" sent here is accepted and ignored.
+    role: str | None = Field(
+        default=None,
+        description="Ignored. Public signup always creates a customer account.",
+    )
     
     model_config = ConfigDict(
         json_schema_extra={
@@ -74,7 +79,6 @@ class SignupRequest(BaseModel):
                 "email": "john.smith@example.com",
                 "password": "SecurePass123",
                 "name": "John Smith",
-                "role": "customer"
             }]
         }
     )
@@ -96,20 +100,44 @@ class LoginRequest(BaseModel):
     )
 
 
-class TokenResponse(BaseModel):
-    """JWT authentication token."""
+class AuthUser(BaseModel):
+    """The signed-in user (frontend/lib/types.ts ``User``)."""
+
+    user_id: str
+    email: str
+    name: str
+    role: str = Field(..., description="customer or broker")
+    created_at: datetime
+
+
+class AuthResponse(BaseModel):
+    """Login/signup result (frontend/lib/types.ts ``AuthResponse``)."""
     
     access_token: str = Field(..., description="JWT access token (valid 24 hours)")
     token_type: str = Field(default="bearer", description="Token type")
+    user: AuthUser
+    is_new: bool = Field(..., description="True if the user has no conversation yet")
     
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [{
                 "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-                "token_type": "bearer"
+                "token_type": "bearer",
+                "user": {
+                    "user_id": "550e8400-e29b-41d4-a716-446655440000",
+                    "email": "john.smith@example.com",
+                    "name": "John Smith",
+                    "role": "customer",
+                    "created_at": "2024-01-15T10:30:00Z",
+                },
+                "is_new": True,
             }]
         }
     )
+
+
+# Kept for imports written before the user/is_new fields were added.
+TokenResponse = AuthResponse
 
 
 class UserResponse(BaseModel):
@@ -136,11 +164,37 @@ class UserResponse(BaseModel):
     )
 
 
+def _load_user(db: Session, user_id: str):
+    return db.execute(
+        text("SELECT user_id, email, name, role, created_at FROM users WHERE user_id = :user_id"),
+        {"user_id": user_id},
+    ).fetchone()
+
+
+def _is_new(db: Session, user_id: str) -> bool:
+    row = db.execute(
+        text("SELECT COUNT(*) AS count FROM conversations WHERE user_id = :user_id"),
+        {"user_id": user_id},
+    ).fetchone()
+    return row.count == 0
+
+
+def _auth_response(db: Session, user_id: str) -> AuthResponse:
+    """Token plus the same user fields and is_new that GET /auth/me returns."""
+    row = _load_user(db, user_id)
+    return AuthResponse(
+        access_token=create_access_token(user_id=row.user_id, role=row.role),
+        user=AuthUser(user_id=row.user_id, email=row.email, name=row.name,
+                      role=row.role, created_at=row.created_at),
+        is_new=_is_new(db, row.user_id),
+    )
+
+
 # Endpoints
 
 @router.post(
     "/signup",
-    response_model=TokenResponse,
+    response_model=AuthResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register new user",
     description="Create a new user account. Passwords are hashed with bcrypt. Returns JWT token for immediate authentication.",
@@ -154,7 +208,7 @@ class UserResponse(BaseModel):
 def signup(
     data: SignupRequest,
     db: Annotated[Session, Depends(get_session)],
-) -> TokenResponse:
+) -> AuthResponse:
     """Register a new user account."""
     logger.info(f"Signup attempt for email: {data.email}")
     # Check email uniqueness
@@ -183,7 +237,7 @@ def signup(
             "email": data.email,
             "name": data.name,
             "password_hash": password_hash,
-            "role": data.role,
+            "role": "customer",  # never data.role: no self-service broker accounts
             "created_at": datetime.now(UTC),
         }
     )
@@ -191,13 +245,12 @@ def signup(
     
     logger.info(f"User created: {user_id}")
     
-    token = create_access_token(user_id=user_id, role=data.role)
-    return TokenResponse(access_token=token)
+    return _auth_response(db, user_id)
 
 
 @router.post(
     "/login",
-    response_model=TokenResponse,
+    response_model=AuthResponse,
     summary="User login",
     description="Authenticate with email and password. Rate limited to 5 attempts per minute per IP. Returns JWT token valid for 24 hours.",
     responses={
@@ -211,7 +264,7 @@ def login(
     data: LoginRequest,
     request: Request,
     db: Annotated[Session, Depends(get_session)],
-) -> TokenResponse:
+) -> AuthResponse:
     """Authenticate user and return JWT token."""
     check_rate_limit(request)
     
@@ -228,8 +281,7 @@ def login(
             detail="Invalid email or password",
         )
     
-    token = create_access_token(user_id=result.user_id, role=result.role)
-    return TokenResponse(access_token=token)
+    return _auth_response(db, result.user_id)
 
 
 @router.get(
@@ -248,10 +300,7 @@ def get_me(
     db: Annotated[Session, Depends(get_session)],
 ) -> UserResponse:
     """Get authenticated user profile."""
-    result = db.execute(
-        text("SELECT user_id, email, name, role, created_at FROM users WHERE user_id = :user_id"),
-        {"user_id": user["user_id"]}
-    ).fetchone()
+    result = _load_user(db, user["user_id"])
     
     if not result:
         raise HTTPException(
@@ -259,13 +308,7 @@ def get_me(
             detail="User not found",
         )
     
-    # Check conversation history
-    conversation_count = db.execute(
-        text("SELECT COUNT(*) as count FROM conversations WHERE user_id = :user_id"),
-        {"user_id": user["user_id"]}
-    ).fetchone()
-    
-    is_new = conversation_count.count == 0
+    is_new = _is_new(db, user["user_id"])
     
     return UserResponse(
         user_id=result.user_id,

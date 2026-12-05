@@ -169,7 +169,8 @@ def test_end_to_end_scoring_handoff_interrupt_and_broker_resume(monkeypatch):
         final_turn = agent.run_turn("conversation-e2e", message)
         observed_scores.append(final_turn.lead_state.score.value)
 
-    assert observed_scores == [0, 5, 5, 25, 25, 55, 55, 55, 80, 100]
+    # A value the customer states counts at once; the "أيوه ... صح" turns change nothing.
+    assert observed_scores == [5, 5, 25, 25, 55, 55, 55, 80, 80, 100]
     assert final_turn is not None
     assert final_turn.mode == Mode.HANDOFF_PENDING
     assert final_turn.reply_text == CUSTOMER_HANDOFF_MESSAGE

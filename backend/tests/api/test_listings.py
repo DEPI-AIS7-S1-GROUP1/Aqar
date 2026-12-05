@@ -266,7 +266,7 @@ class TestListAreas:
     """Test GET /api/v1/listings/meta/areas."""
 
     def test_areas_endpoint_returns_canonical_list(self):
-        """Verify /meta/areas returns all 6 canonical areas."""
+        """Verify /meta/areas returns all 7 canonical areas."""
         response = client.get("/api/v1/listings/meta/areas")
 
         assert response.status_code == 200
@@ -275,8 +275,8 @@ class TestListAreas:
         # Should return a list
         assert isinstance(data, list)
 
-        # Should have 6 areas
-        assert len(data) == 6
+        # Should have 7 areas
+        assert len(data) == 7
 
         # Verify structure of each area
         area_ids = [area["id"] for area in data]
@@ -287,6 +287,7 @@ class TestListAreas:
             "new_capital",
             "mostakbal_city",
             "north_coast_ras_el_hekma",
+            "maadi",
         ]
 
         assert set(area_ids) == set(expected_ids)

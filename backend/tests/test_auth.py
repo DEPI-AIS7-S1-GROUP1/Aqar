@@ -99,6 +99,45 @@ def test_signup_success(client: TestClient, clean_test_users):
     assert "access_token" in data
     assert data["token_type"] == "bearer"
     assert len(data["access_token"]) > 0
+    # Same fields as GET /auth/me (frontend AuthResponse): user + is_new.
+    user = data["user"]
+    assert set(user) == {"user_id", "email", "name", "role", "created_at"}
+    assert user["email"] == "test@example.com"
+    assert user["name"] == "Test User"
+    assert user["role"] == "customer"
+    assert data["is_new"] is True
+
+
+def test_signup_without_role_creates_customer(client: TestClient, clean_test_users):
+    """The frontend signup form sends no role."""
+    response = client.post(
+        "/auth/signup",
+        json={"email": "customer@test.com", "password": "securepass123", "name": "No Role",
+              "phone": None, "contact_consent": False},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["user"]["role"] == "customer"
+
+
+def test_signup_as_broker_still_creates_customer(
+    client: TestClient, db_session: Session, clean_test_users
+):
+    """Public signup must not hand out broker accounts (they can read every lead)."""
+    response = client.post(
+        "/auth/signup",
+        json={"email": "broker@test.com", "password": "securepass123", "name": "Sneaky",
+              "role": "broker"},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["user"]["role"] == "customer"
+    stored = db_session.execute(
+        text("SELECT role FROM users WHERE email = 'broker@test.com'")
+    ).scalar_one()
+    assert stored == "customer"
+    # The token is a customer token too: broker routes refuse it.
+    me = client.get("/auth/me",
+                    headers={"Authorization": f"Bearer {response.json()['access_token']}"})
+    assert me.json()["role"] == "customer"
 
 
 def test_signup_duplicate_email_returns_409(client: TestClient, clean_test_users):
@@ -167,6 +206,10 @@ def test_login_success(client: TestClient, db_session: Session, clean_test_users
     data = response.json()
     assert "access_token" in data
     assert data["token_type"] == "bearer"
+    assert data["user"]["user_id"] == user_id
+    assert data["user"]["name"] == "Test User"
+    assert data["user"]["role"] == "customer"
+    assert data["is_new"] is True
 
 
 def test_login_wrong_password_returns_401(client: TestClient, db_session: Session, clean_test_users):

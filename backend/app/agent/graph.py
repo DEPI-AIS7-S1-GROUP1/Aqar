@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any, TypedDict
+from enum import Enum
+from typing import Any, TypedDict, get_args
 
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
+from pydantic import BaseModel
 
+from app import contracts
 from app.agent.deps import AgentDeps, get_deps
 from app.agent.nodes.answer import answer_node
 from app.agent.nodes.ask import ask_node
@@ -34,6 +38,7 @@ class _AgentState(TypedDict, total=False):
     slot_patch: Any
     asking_attempts: int
     ask_slot: str | None
+    asked_slot: str | None  # the slot the previous AI turn asked about
     question: str | None
     intent: Any
     route: str
@@ -43,6 +48,40 @@ class _AgentState(TypedDict, total=False):
     broker_id: str
     sensitive_topic: bool
     ai_failure: bool
+
+
+def checkpoint_types() -> list[tuple[str, str]]:
+    """(module, class name) of every app.contracts type the graph state can hold.
+
+    Includes enums and parametrized generics such as ``Slot[float]``, found by walking
+    model field annotations. Registered with the checkpoint serializer so LangGraph
+    never warns about, or (in strict mode) blocks, our own types.
+    """
+    seen: set[tuple[str, str]] = set()
+
+    def visit(tp: Any) -> None:
+        for arg in get_args(tp):
+            visit(arg)
+        if not isinstance(tp, type) or not issubclass(tp, (BaseModel, Enum)):
+            return
+        if not tp.__module__.startswith("app."):
+            return
+        key = (tp.__module__, tp.__name__)
+        if key in seen:
+            return
+        seen.add(key)
+        if issubclass(tp, BaseModel):
+            for field in tp.model_fields.values():
+                visit(field.annotation)
+
+    for obj in vars(contracts).values():
+        if isinstance(obj, type):
+            visit(obj)
+    return sorted(seen)
+
+
+def _checkpointer() -> InMemorySaver:
+    return InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=checkpoint_types()))
 
 
 def _router_passthrough(state: _AgentState) -> _AgentState:
@@ -87,7 +126,7 @@ class RealAgent:
         workflow.add_edge("respond", END)
         workflow.add_edge("handoff", "handoff_wait")
         workflow.add_edge("handoff_wait", END)
-        self.graph = workflow.compile(checkpointer=InMemorySaver())
+        self.graph = workflow.compile(checkpointer=_checkpointer())
 
     def run_turn(self, conversation_id: str, text: str) -> AgentTurn:
         """Run one customer turn, preserving state and stopping after takeover."""
@@ -107,6 +146,9 @@ class RealAgent:
         )
         initial = previous
         initial.update({
+            # ask_slot is reset below; keep last turn's question so a bare "ايوه"
+            # or a bare amount can be read as the answer to it (validate node).
+            "asked_slot": previous.get("ask_slot"),
             "conversation_id": conversation_id,
             "user_text": text,
             "lead_state": lead_state,

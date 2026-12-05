@@ -19,6 +19,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
+from app.core.env import load_repo_env
+
+load_repo_env()  # repo-root .env; variables already set win
+
 from app.rag.docs import DocError, chunk_doc, load_docs
 from app.rag.embeddings import GeminiEmbedder, HashEmbedder
 from app.rag.store import PgVectorStore

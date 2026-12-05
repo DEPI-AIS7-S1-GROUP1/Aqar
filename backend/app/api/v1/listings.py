@@ -27,6 +27,7 @@ CANONICAL_AREAS = [
     "new_capital",
     "mostakbal_city",
     "north_coast_ras_el_hekma",
+    "maadi",
 ]
 
 
@@ -159,6 +160,7 @@ def list_areas() -> list[AreaInfo]:
         "new_capital": "New Administrative Capital",
         "mostakbal_city": "Mostakbal City",
         "north_coast_ras_el_hekma": "North Coast – Ras El Hekma",
+        "maadi": "Maadi",
     }
 
     return [

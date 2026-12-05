@@ -22,6 +22,7 @@ const AREA_NAMES_EN: Record<string, string> = {
   new_capital: "New Administrative Capital",
   mostakbal_city: "Mostakbal City",
   north_coast_ras_el_hekma: "North Coast – Ras El Hekma",
+  maadi: "Maadi",
 };
 import {
   emptySlots,
