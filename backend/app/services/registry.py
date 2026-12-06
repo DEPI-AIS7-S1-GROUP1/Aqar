@@ -4,6 +4,7 @@ Provides factory functions that return real or fake implementations based on env
 Routers and nodes ALWAYS call get_xxx(), never import another member's module directly.
 """
 
+import threading
 from functools import lru_cache
 
 from app.core.switches import use_real
@@ -76,13 +77,35 @@ def get_lead_store() -> LeadStore:
     return FakeLeadStore()
 
 
-@lru_cache(maxsize=1)
-def _real_agent() -> Agent:
-    # One instance per process: RealAgent keeps each conversation's graph state in
-    # its checkpointer, so a new instance per request would forget every turn.
-    from app.agent.graph import RealAgent
+_AGENT_LOCK = threading.Lock()
 
-    return RealAgent()
+
+@lru_cache(maxsize=1)
+def _build_real_agent() -> Agent:
+    from app.agent.graph import RealAgent, build_checkpointer
+
+    return RealAgent(checkpointer=build_checkpointer())
+
+
+def _real_agent() -> Agent:
+    # One instance per process, built once even when two requests arrive together.
+    # Each conversation's graph state is in the checkpointer (see build_checkpointer).
+    with _AGENT_LOCK:
+        return _build_real_agent()
+
+
+_real_agent.cache_clear = _build_real_agent.cache_clear  # type: ignore[attr-defined]
+
+
+def warm_up_agent() -> None:
+    """Build the real agent at startup, before any request holds a DB transaction.
+
+    Building it inside the first chat request ran the checkpoint table setup while that
+    request's DB session had an open transaction: CREATE INDEX CONCURRENTLY waited for
+    it forever and POST /messages hung.
+    """
+    if use_real("USE_REAL_AGENT"):
+        _real_agent()
 
 
 def get_agent() -> Agent:

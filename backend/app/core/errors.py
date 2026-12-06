@@ -165,12 +165,16 @@ async def validation_exception_handler(
     else:
         message = "Validation error"
     
-    # Log validation errors
+    # Log where and why only. pydantic's "input" and "ctx" hold the submitted values
+    # (email, phone, even a too-short password), so they are dropped.
     logger.warning(
         "Validation error occurred",
         extra={
             "request_id": request_id,
-            "errors": errors,
+            "errors": [
+                {"loc": e.get("loc"), "type": e.get("type"), "msg": e.get("msg")}
+                for e in errors
+            ],
             "path": request.url.path,
             "method": request.method,
         }
@@ -210,15 +214,9 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
         }
     )
     
-    # TEMPORARY: Print to console for debugging
-    import traceback
-    print(f"\n{'='*60}")
-    print(f"UNHANDLED EXCEPTION in {request.method} {request.url.path}")
-    print(f"Request ID: {request_id}")
-    print(f"Exception: {type(exc).__name__}: {exc}")
-    print(f"{'='*60}")
-    traceback.print_exc()
-    print(f"{'='*60}\n")
+    # No print() of the exception: its text can hold personal data (e.g. a
+    # duplicate-key error names the email). The log line above is redacted
+    # (app/core/privacy.py) and carries the request_id to find it.
     
     # Return safe generic message to client
     return _create_error_response(

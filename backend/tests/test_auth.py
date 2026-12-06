@@ -461,3 +461,72 @@ def test_get_me_is_new_false_with_conversation(client: TestClient, db_session: S
     assert response.status_code == 200
     data = response.json()
     assert data["is_new"] is False  # Has conversations
+
+
+# ------------------------------------------------------------- phone and consent (round 3)
+
+def _contact(db_session: Session, email: str):
+    return db_session.execute(
+        text("SELECT uc.phone, uc.contact_consent, uc.consent_at FROM users u "
+             "LEFT JOIN user_contacts uc ON uc.user_id = u.user_id WHERE u.email = :e"),
+        {"e": email}).fetchone()
+
+
+def test_signup_saves_phone_and_consent_in_user_contacts(
+    client: TestClient, db_session: Session, clean_test_users
+):
+    response = client.post(
+        "/auth/signup",
+        json={"email": "customer@test.com", "password": "securepass123", "name": "With Phone",
+              "phone": " 01012345678 ", "contact_consent": True},
+    )
+    assert response.status_code == 201, response.text
+    assert "phone" not in response.json()["user"]  # never echoed back
+    row = _contact(db_session, "customer@test.com")
+    assert row.phone == "01012345678" and row.contact_consent is True
+    assert row.consent_at is not None
+
+
+def test_signup_without_phone_or_consent_stores_no_contact(
+    client: TestClient, db_session: Session, clean_test_users
+):
+    response = client.post(
+        "/auth/signup",
+        json={"email": "customer@test.com", "password": "securepass123", "name": "No Phone",
+              "phone": "", "contact_consent": False},
+    )
+    assert response.status_code == 201, response.text
+    assert _contact(db_session, "customer@test.com").phone is None
+
+
+def test_signup_rejects_a_phone_that_is_not_a_number(client: TestClient):
+    response = client.post(
+        "/auth/signup",
+        json={"email": "customer@test.com", "password": "securepass123", "name": "Bad",
+              "phone": "call me maybe", "contact_consent": True},
+    )
+    assert response.status_code == 422
+
+
+def test_signup_and_login_against_postgres_log_no_email(
+    client: TestClient, clean_test_users, caplog
+):
+    """Same check as tests/test_log_privacy.py, with the real database."""
+    import logging
+
+    from app.api.v1.auth import _rate_limit_store
+    from app.core.privacy import install_log_redaction
+
+    install_log_redaction()  # app.main does this at startup; this test app has no main
+    _rate_limit_store.clear()
+    caplog.set_level(logging.DEBUG)
+    body = {"email": "customer@test.com", "password": "securepass123", "name": "Log Check",
+            "phone": "01098765432", "contact_consent": True}
+    assert client.post("/auth/signup", json=body).status_code == 201
+    assert client.post("/auth/signup", json=body).status_code == 409
+    assert client.post("/auth/login", json={"email": body["email"],
+                                            "password": body["password"]}).status_code == 200
+
+    logged = "\n".join(f"{r.getMessage()} {r.exc_text or ''} {vars(r)}" for r in caplog.records)
+    for secret in ("customer@test.com", "01098765432", "securepass123", "Log Check"):
+        assert secret not in logged

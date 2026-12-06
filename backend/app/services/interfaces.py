@@ -129,3 +129,7 @@ class Agent(Protocol):
 
     def resume_after_takeover(self, conversation_id: str, broker_id: str) -> None:
         ...
+
+    def release_to_ai(self, conversation_id: str) -> None:
+        """A broker gave the chat back: the agent answers the next turn again."""
+        ...

@@ -1,7 +1,24 @@
 import Link from "next/link";
 import UnitCard from "@/components/units/UnitCard";
 import { formatTime } from "@/lib/format";
-import type { ChatMessage } from "@/lib/types";
+import type { ChatMessage, SourceRef } from "@/lib/types";
+
+const urlKey = (url: string) => url.split("#")[0].trim().replace(/\/+$/, "").toLowerCase();
+const titleKey = (title: string) => title.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** One chip per source: same URL or same title shows once (the API dedupes too). */
+export function uniqueSources(sources: SourceRef[]): SourceRef[] {
+  const urls = new Set<string>();
+  const titles = new Set<string>();
+  return sources.filter((src) => {
+    const u = urlKey(src.url);
+    const t = titleKey(src.title);
+    if (urls.has(u) || titles.has(t)) return false;
+    urls.add(u);
+    titles.add(t);
+    return true;
+  });
+}
 
 export interface MessageBubbleProps {
   message: ChatMessage;
@@ -12,7 +29,7 @@ export interface MessageBubbleProps {
 
 export default function MessageBubble({ message, pending = false, failed = false, onRetry }: MessageBubbleProps) {
   const { role, text, cards, created_at } = message;
-  const sources = message.sources ?? [];
+  const sources = uniqueSources(message.sources ?? []);
 
   if (role === "system") {
     return (

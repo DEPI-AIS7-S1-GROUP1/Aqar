@@ -21,6 +21,7 @@ Privacy: only canonical area ids, listing ids and counts leave this module.
 
 from __future__ import annotations
 
+import importlib
 import logging
 import math
 import threading
@@ -80,7 +81,9 @@ def read_runtime_metrics() -> tuple[float | None, float | None]:
     Anything else (module missing, other shape, error, NaN) gives None, never 0.
     """
     try:
-        from app.core import metrics  # type: ignore[attr-defined]
+        # import_module, not "from app.core import metrics": it always goes through
+        # sys.modules, so tests can replace or hide the module.
+        metrics = importlib.import_module("app.core.metrics")
     except ImportError:
         return None, None
     try:

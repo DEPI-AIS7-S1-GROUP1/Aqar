@@ -101,15 +101,29 @@ def sources_for(hits: list[RagHit]) -> list[dict[str, str]]:
     """The chips for a chat reply: one ``{title, url}`` per distinct source, best hit first.
 
     The agent puts this list in ``ChatMessage.sources`` next to the answer it wrote from ``hits``.
+    Two chips never share a URL (ignoring "#section", a trailing "/" and letter case) or a
+    title (ignoring spaces and case): two pages of one profile showed the same chip twice.
     """
-    seen: set[str] = set()
+    seen_urls: set[str] = set()
+    seen_titles: set[str] = set()
     out: list[dict[str, str]] = []
     for h in hits:
-        if h.source_url in seen:
+        title = h.source_title or h.title or h.source_url
+        url_key, title_key = _url_key(h.source_url), _title_key(title)
+        if url_key in seen_urls or title_key in seen_titles:
             continue
-        seen.add(h.source_url)
-        out.append({"title": h.source_title or h.title or h.source_url, "url": h.source_url})
+        seen_urls.add(url_key)
+        seen_titles.add(title_key)
+        out.append({"title": title, "url": h.source_url})
     return out
+
+
+def _url_key(url: str) -> str:
+    return (url or "").split("#", 1)[0].strip().rstrip("/").casefold()
+
+
+def _title_key(title: str) -> str:
+    return " ".join((title or "").split()).casefold()
 
 
 def build_memory_index(root: Path = DOCS_ROOT, embedder: Embedder | None = None,

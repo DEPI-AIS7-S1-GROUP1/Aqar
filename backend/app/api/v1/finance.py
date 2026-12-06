@@ -33,6 +33,7 @@ from app.contracts import (
     PlanResult,
     UnitCard,
 )
+from app.core.auth import public_listing
 from app.services.interfaces import Finance, ListingRepo
 from app.services.registry import get_finance, get_listing_repo
 
@@ -128,5 +129,5 @@ def compare(
             _build(finance, listing, plans[0], body.annual_discount_rate_pct)
             if plans else None
         )
-        cards.append(UnitCard(listing=listing, plan=plan))
+        cards.append(UnitCard(listing=public_listing(listing), plan=plan))
     return CompareResult(items=cards)

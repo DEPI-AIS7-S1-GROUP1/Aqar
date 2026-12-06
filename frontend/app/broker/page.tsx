@@ -63,7 +63,10 @@ function LeadsInner() {
 
   const shown = useMemo(() => {
     const l = leads ?? [];
-    return [...(filter === "all" ? l : l.filter((x) => x.band === filter))].sort((a, b) => b.score - a.score);
+    return [...(filter === "all" ? l : l.filter((x) => x.band === filter))].sort(
+      // Customers waiting for a broker first, then highest score (same order as the API).
+      (a, b) => Number(b.mode === "HANDOFF_PENDING") - Number(a.mode === "HANDOFF_PENDING") || b.score - a.score,
+    );
   }, [leads, filter]);
 
   const waiting = (leads ?? []).filter((l) => l.mode === "HANDOFF_PENDING").length;

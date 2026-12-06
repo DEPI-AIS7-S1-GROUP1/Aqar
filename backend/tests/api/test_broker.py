@@ -55,8 +55,10 @@ def test_list_is_sorted_by_score_and_filters_by_band(env):
     body = client.get("/api/v1/broker/leads").json()
     assert [x["lead_id"] for x in body] == ["lead_2", "lead_5", "lead_3", "lead_1", "lead_4"]
     assert set(body[0]) == {"lead_id", "conversation_id", "score", "band", "mode",
-                            "main_interest", "last_message_at"}
+                            "main_interest", "last_message_at",
+                            "customer_name", "customer_phone"}  # contracts-v2.2
     assert body[0]["main_interest"] is None  # unknown stays null, never ""
+    assert body[0]["customer_phone"] is None
 
     hot = client.get("/api/v1/broker/leads", params={"band": "hot"}).json()
     assert [x["lead_id"] for x in hot] == ["lead_2", "lead_5", "lead_3"]
@@ -73,8 +75,13 @@ def test_lead_brief_and_404_envelope(env):
     assert set(missing.json()["error"]) == {"code", "message", "request_id"}
     assert missing.json()["error"]["code"] == "not_found"
 
-    # The lead exists but the AI has not handed it over: no brief, not a made-up one.
-    assert client.get("/api/v1/broker/leads/lead_1").status_code == 404
+    # The lead exists but the AI has not handed it over yet: the broker still gets a
+    # brief, built from the current lead state, so they can read it and take over.
+    early = client.get("/api/v1/broker/leads/lead_1")
+    assert early.status_code == 200
+    assert early.json()["trigger"] == "in_progress"
+    assert early.json()["score"] == 40 and early.json()["band"] == "warm"
+    assert early.json()["summary_text"] is None  # nothing invented
 
 
 def test_takeover_twice_returns_409(env):

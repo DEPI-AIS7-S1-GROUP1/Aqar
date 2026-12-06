@@ -107,6 +107,10 @@ class FakeConversationStore:
         """Create a new conversation."""
         return "fake-conversation-id"
 
+    def get_or_create(self, user_id: str) -> tuple[str, bool]:
+        """The fake keeps no conversations: always a new one."""
+        return self.create(user_id), True
+
     def add_message(
         self,
         conversation_id: str,
@@ -175,3 +179,6 @@ class FakeAgent:
 
     def resume_after_takeover(self, conversation_id: str, broker_id: str) -> None:
         """Resume after broker takeover."""
+
+    def release_to_ai(self, conversation_id: str) -> None:
+        """Nothing to reset: the fake keeps no per-conversation mode."""

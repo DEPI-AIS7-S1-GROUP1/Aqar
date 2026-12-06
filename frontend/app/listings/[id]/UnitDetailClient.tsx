@@ -146,7 +146,13 @@ export default function UnitDetailClient() {
                     </button>
                   </form>
                 </div>
-                {listing.notes && <p className="mt-5 text-xs text-muted">{listing.notes}</p>}
+                {/* The API sends notes only to brokers (internal data-team remarks). */}
+                {listing.notes && (
+                  <p className="mt-5 text-xs text-muted">
+                    <span className="font-bold">ملاحظة داخلية للوسيط: </span>
+                    {listing.notes}
+                  </p>
+                )}
               </Reveal>
             </div>
 

@@ -152,6 +152,49 @@ def test_metrics_missing_gives_none_none():
     assert read_runtime_metrics() == (None, None)
 
 
+@pytest.fixture
+def empty_metrics(monkeypatch):
+    # The autouse fixture above hides app.core.metrics; load the real module here.
+    import importlib
+
+    import app.core as core_pkg
+
+    # The import below also sets the attribute app.core.metrics. Registered first, so
+    # undone last: the attribute is removed after the test, and later tests that fake
+    # the module through sys.modules do not read the real one instead.
+    monkeypatch.setattr(core_pkg, "metrics", None, raising=False)
+    monkeypatch.delitem(sys.modules, "app.core.metrics", raising=False)
+    metrics = importlib.import_module("app.core.metrics")
+    from app.core.middleware import RequestDurationStore
+
+    store = RequestDurationStore()
+    monkeypatch.setattr(metrics, "get_duration_store", lambda: store)
+    monkeypatch.setattr(metrics, "cache_metrics", lambda: {"hits": 0, "misses": 0})
+    return store
+
+
+def test_no_traffic_yet_gives_none_none(empty_metrics):
+    assert read_runtime_metrics() == (None, None)
+
+
+def test_p95_comes_from_the_chat_reply_durations(empty_metrics):
+    from app.core.metrics import CHAT_REPLY_ROUTE
+
+    for ms in range(1, 101):                       # 1..100 ms
+        empty_metrics.record(CHAT_REPLY_ROUTE, float(ms))
+    empty_metrics.record("/api/v1/conversations/{conversation_id}", 9_999.0)  # polling: ignored
+    p95, hit_rate = read_runtime_metrics()
+    assert p95 == 95.0
+    assert hit_rate is None  # no cache traffic: unknown, not 0
+
+
+def test_cache_hit_rate_from_cache_counters(empty_metrics, monkeypatch):
+    from app.core import metrics
+
+    monkeypatch.setattr(metrics, "cache_metrics", lambda: {"hits": 1, "misses": 3})
+    assert read_runtime_metrics() == (None, 0.25)
+
+
 def test_metrics_values_are_passed_through(monkeypatch):
     _metrics_module(monkeypatch, lambda: {"p95_latency_ms": 123.5, "cache_hit_rate": 0.25})
     assert read_runtime_metrics() == (123.5, 0.25)

@@ -10,6 +10,32 @@ import { api, ApiError } from "@/lib/api";
 import { markNotNew } from "@/lib/auth";
 import type { ChatMessage, ConversationView, Mode } from "@/lib/types";
 
+// One load-or-start at a time. React runs the mount effect twice in dev (StrictMode):
+// both runs got 404 from /mine and both called POST /conversations, so a new customer
+// got two conversations. Both runs now share this promise (the API also reuses the open
+// conversation, for calls from two tabs).
+let opening: Promise<ConversationView> | null = null;
+
+function openConversation(): Promise<ConversationView> {
+  if (!opening) {
+    opening = api
+      .myConversation()
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404) return api.startConversation();
+        throw e;
+      })
+      // An older backend answered with a list ([] for a new customer).
+      .then((c) => {
+        const found = Array.isArray(c) ? (c as ConversationView[])[0] : c;
+        return found ?? api.startConversation();
+      })
+      .finally(() => {
+        opening = null;
+      });
+  }
+  return opening;
+}
+
 interface Pending {
   tempId: string;
   text: string;
@@ -27,6 +53,21 @@ function mergeMessages(prev: ChatMessage[], incoming: ChatMessage[]): ChatMessag
   const seen = new Set(prev.map((m) => m.message_id));
   const add = incoming.filter((m) => !seen.has(m.message_id));
   return add.length ? [...prev, ...add] : prev;
+}
+
+/**
+ * Drop the pending copy of every user message the server now has. The backend saves
+ * the customer's message before the AI answers, so the poll can return it while the
+ * send request is still running: without this the message shows twice.
+ */
+function dropDelivered(pending: Pending[], incoming: ChatMessage[]): Pending[] {
+  let left = pending;
+  for (const m of incoming) {
+    if (m.role !== "user") continue;
+    const i = left.findIndex((p) => !p.failed && p.text.trim() === m.text.trim());
+    if (i >= 0) left = [...left.slice(0, i), ...left.slice(i + 1)];
+  }
+  return left;
 }
 
 /** Quick replies that match what the assistant just asked. */
@@ -59,17 +100,7 @@ export default function ChatClient() {
   // load or start the conversation
   useEffect(() => {
     let alive = true;
-    api
-      .myConversation()
-      .catch((e) => {
-        if (e instanceof ApiError && e.status === 404) return api.startConversation();
-        throw e;
-      })
-      // An older backend answered with a list ([] for a new customer).
-      .then((c) => {
-        const found = Array.isArray(c) ? (c as ConversationView[])[0] : c;
-        return found ?? api.startConversation();
-      })
+    openConversation()
       .then((c) => {
         if (!alive) return;
         setConv(asView(c));
@@ -92,11 +123,11 @@ export default function ChatClient() {
       const last = msgs[msgs.length - 1]?.message_id ?? null;
       api
         .conversation(convId, last)
-        .then((v) =>
-          setConv((prev) =>
-            prev ? { ...prev, mode: v.mode, messages: mergeMessages(prev.messages ?? [], v.messages ?? []) } : prev
-          )
-        )
+        .then((v) => {
+          const fresh = v.messages ?? [];
+          setConv((prev) => (prev ? { ...prev, mode: v.mode, messages: mergeMessages(prev.messages ?? [], fresh) } : prev));
+          setPending((p) => dropDelivered(p, fresh));
+        })
         .catch(() => null);
     }, POLL_MS);
     return () => clearInterval(t);

@@ -56,6 +56,8 @@ def _assert_trace(turns):
     # Turn 3 gives the monthly amount: routed to match, not the RAG answer node.
     assert third.lead_state.slots.monthly_capacity_egp == Slot(value=40_000, confirmed=True)
     assert third.card_listing_ids
+    # The reply with cards is the code-built intro, never a guard fallback.
+    assert third.reply_text.startswith("دي وحدات") and "الكروت" in third.reply_text
 
     slots = last.lead_state.slots
     assert slots.timeline == Slot(value="0-3m", confirmed=True)

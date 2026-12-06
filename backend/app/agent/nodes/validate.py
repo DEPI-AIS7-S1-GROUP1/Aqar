@@ -218,4 +218,12 @@ def validate_node(state: Mapping[str, Any]) -> dict[str, Any]:
         confirmed_fields |= _affirms_asked_slot(text, slots, asked_field)
         slots = _confirm_fields(slots, confirmed_fields)
         updated["lead_state"] = lead_state.model_copy(update={"slots": slots})
+        # Which slots this message changed (value or confirmation). The router uses it
+        # to tell a question about a place ("الشيخ زايد كويسة؟") from a new area.
+        updated["changed_slots"] = [
+            name for name in Slots.model_fields
+            if getattr(lead_state.slots, name) != getattr(slots, name)
+        ]
+    else:
+        updated["changed_slots"] = []
     return updated

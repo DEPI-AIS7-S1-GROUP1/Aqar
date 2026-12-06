@@ -10,6 +10,28 @@ from app.contracts import AffordabilityEntry, LeadState, Listing, SearchQuery, S
 
 _STATUS_RANK = {"fit": 0, "tight": 1, "unknown": 2, "not_fit": 3}
 _NOT_FIT_REPLY = "الوحدة اللي طلبتها مش مناسبة لإمكانياتك المالية الحالية."
+# Area names for the card intro. No digits on purpose ("6 أكتوبر" -> "أكتوبر"): the
+# intro is built here, without numbers, so the LLM never restates prices or IDs and
+# the number guard has nothing to reject. The cards carry every number.
+AREA_LABELS_AR = {
+    "new_cairo": "التجمع",
+    "sheikh_zayed": "الشيخ زايد",
+    "october_6": "أكتوبر",
+    "new_capital": "العاصمة الإدارية",
+    "mostakbal_city": "مستقبل سيتي",
+    "north_coast_ras_el_hekma": "الساحل الشمالي",
+    "maadi": "المعادي",
+}
+
+
+def card_intro(slots: Slots, matched_area: bool) -> str:
+    """The sentence sent with the cards. Built in code; never contains a number."""
+    areas = _confirmed(slots.areas)
+    area = areas[0] if isinstance(areas, list) and areas else None
+    label = AREA_LABELS_AR.get(area) if matched_area and area else None
+    if label:
+        return f"دي وحدات في {label} ممكن تناسبك، التفاصيل في الكروت."
+    return "دي وحدات ممكن تناسبك، التفاصيل في الكروت."
 
 
 def _confirmed(slot: Any) -> Any | None:
@@ -66,8 +88,9 @@ def _plan_results(listing: Listing, slots: Slots, repo: Any, finance: Any):
         try:
             built_plan = finance.build_plan(listing, payment_plan)
             result = finance.affordability(slots, built_plan)
-        except NotImplementedError:
-            # Fakes may intentionally omit these services; missing data stays unknown.
+        except (NotImplementedError, ValueError):
+            # Fakes may omit these services, and PlanNotComputable (a ValueError) means
+            # the plan's inputs are not published: the listing stays "unknown".
             continue
         if getattr(result, "listing_id", None) != listing.listing_id:
             continue
@@ -89,6 +112,7 @@ def match_node(
     repo, finance = services.repo, services.finance
     query = build_search_query(lead_state.slots)
     candidates = _items(repo.search(query))
+    matched_area = bool(candidates)
     if not candidates:
         # Relax only the location filter. Keep any confirmed total budget intact;
         # down-payment/monthly constraints remain in slots for Finance evaluation.
@@ -149,6 +173,8 @@ def match_node(
     result_state["affordability"] = updated_affordability
     if requested_not_fit:
         result_state["reply_text"] = _NOT_FIT_REPLY
+    elif card_ids:
+        result_state["reply_text"] = card_intro(lead_state.slots, matched_area)
     return result_state
 
 

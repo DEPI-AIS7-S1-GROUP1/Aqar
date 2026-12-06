@@ -7,7 +7,7 @@ from typing import Any
 
 from app.agent import llm
 from app.agent.deps import get_deps
-from app.agent.nodes.guard import generate_guarded, sanitize_pii
+from app.agent.nodes.guard import generate_guarded, numbers_in, sanitize_pii
 from app.agent.normalize import normalize_text
 from app.contracts import LeadState, SourceRef
 from app.rag.search import sources_for
@@ -81,6 +81,10 @@ def answer_node(state: Mapping[str, Any], *, deps: Any | None = None) -> dict[st
     services = deps if deps is not None else get_deps()
     question = sanitize_pii(str(state.get("user_text", state.get("text", ""))))
     titled_hits = _search(services.rag, question, lead_state)
+    scores = [s for s in (getattr(h, "score", None) for h in titled_hits) if isinstance(s, (int, float))]
+    # Read by the respond node, which writes the one "answer:" log line of the turn.
+    updated["answer_stats"] = {"hits": len(titled_hits),
+                               "top_score": max(scores) if scores else None, "guard": "pass"}
     if not titled_hits:
         updated["reply_text"] = _UNAVAILABLE
         return updated
@@ -99,8 +103,9 @@ def answer_node(state: Mapping[str, Any], *, deps: Any | None = None) -> dict[st
     )
     prompt = (
         "أجب بالمصري بإيجاز اعتمادًا حصريًا على النصوص المسترجعة أدناه. "
-        "ممنوع إضافة حقائق أو سياسات من خارجها. لا تكتب أي أرقام أو مبالغ؛ "
-        "لو الإجابة تحتاج رقمًا فقل إن التفاصيل غير متاحة. لا تذكر بيانات تواصل.\n\n"
+        "ممنوع إضافة حقائق أو سياسات من خارجها. لا تكتب أي رقم إلا لو مكتوب حرفيًا في النصوص، "
+        "ولا تكتب أسعارًا أو مبالغ من عندك؛ لو الإجابة تحتاج رقمًا مش موجود فقل إن التفاصيل غير متاحة. "
+        "لا تذكر بيانات تواصل.\n\n"
         f"سؤال العميل: {question}\n\nالنصوص:\n{passages}"
     )
 
@@ -119,9 +124,24 @@ def answer_node(state: Mapping[str, Any], *, deps: Any | None = None) -> dict[st
             return content or ""
         return f"{content or ''}\nالمصدر: {'، '.join(source_titles)}"
 
-    answer, updated_lead_state, used_fallback = generate_guarded(generate, lead_state)
+    # Numbers written in the retrieved passages are sourced (shown as chips), so the
+    # answer may repeat them; any other number is still rejected.
+    passage_numbers = numbers_in(passages)
+
+    def resolve(text: str) -> tuple[str, list[Any], bool]:
+        return text, list(passage_numbers), True
+
+    reasons: list[str] = []
+    answer, updated_lead_state, used_fallback = generate_guarded(
+        generate, lead_state, resolve=resolve, where="answer", reasons=reasons)
+    if used_fallback:
+        updated["answer_stats"]["guard"] = f"blocked:{reasons[-1] if reasons else 'rejected'}"
+    # The respond node checks the reply again: the same passage numbers stay authorized
+    # there, or it would block what this node just accepted (the Sodic bug).
+    updated["authorized_numbers"] = [str(n) for n in passage_numbers]
     updated["reply_text"] = answer
     updated["lead_state"] = updated_lead_state
+    updated["guard_fallback"] = used_fallback
     # The safe fallback is not written from the hits, so it gets no chips.
     updated["sources"] = sources if sources and not used_fallback else None
     return updated

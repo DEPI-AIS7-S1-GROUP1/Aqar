@@ -65,7 +65,8 @@ def test_lead_brief_is_built_only_from_existing_state():
     assert brief.confirmed.areas == ["new_cairo"]
     assert brief.score == 80
     assert brief.matched_units[0].listing_id == "NC-001"
-    assert brief.summary_text is None
+    # Rule-based summary from the same state (no LLM), see test_lead_brief_units_summary.
+    assert brief.summary_text.startswith("العميل بيدور على وحدة في التجمع.")
     assert all("@" not in str(item) for item in brief.model_dump().values())
 
 

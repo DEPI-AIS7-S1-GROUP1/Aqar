@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from app.core.auth import (
     verify_password,
 )
 from app.core.db import get_session
+from app.core.privacy import mask_email
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,27 @@ class SignupRequest(BaseModel):
         default=None,
         description="Ignored. Public signup always creates a customer account.",
     )
-    
+    # Saved in user_contacts (never in users, never sent to the LLM). Brokers see the
+    # phone only when contact_consent is true.
+    phone: str | None = Field(
+        default=None,
+        max_length=20,
+        pattern=r"^\+?[0-9][0-9 ()-]{6,18}[0-9]$",
+        description="Optional mobile number, shown to brokers only with contact_consent.",
+    )
+    contact_consent: bool = Field(
+        default=False,
+        description="The customer agrees that a broker may call them on this phone.",
+    )
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _blank_phone_is_none(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [{
@@ -210,7 +231,8 @@ def signup(
     db: Annotated[Session, Depends(get_session)],
 ) -> AuthResponse:
     """Register a new user account."""
-    logger.info(f"Signup attempt for email: {data.email}")
+    # Never the email itself: masked (m**@gmail.com). The user_id is logged once created.
+    logger.info("Signup attempt for %s", mask_email(data.email))
     # Check email uniqueness
     existing = db.execute(
         text("SELECT user_id FROM users WHERE email = :email"),
@@ -241,6 +263,20 @@ def signup(
             "created_at": datetime.now(UTC),
         }
     )
+    if data.phone is not None or data.contact_consent:
+        # Same transaction as the user row. The phone is not logged.
+        db.execute(
+            text("""
+                INSERT INTO user_contacts (user_id, phone, contact_consent, consent_at)
+                VALUES (:user_id, :phone, :consent, :consent_at)
+            """),
+            {
+                "user_id": user_id,
+                "phone": data.phone,
+                "consent": data.contact_consent,
+                "consent_at": datetime.now(UTC) if data.contact_consent else None,
+            }
+        )
     db.commit()
     
     logger.info(f"User created: {user_id}")

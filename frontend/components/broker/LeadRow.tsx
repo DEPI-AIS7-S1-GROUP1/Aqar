@@ -1,7 +1,7 @@
 import Link from "next/link";
 import BandBadge from "@/components/ui/BandBadge";
 import ModeBadge from "@/components/ui/ModeBadge";
-import { formatValue, relativeTime } from "@/lib/format";
+import { customerLabel, interestLabel, relativeTime } from "@/lib/format";
 import type { LeadSummary } from "@/lib/types";
 
 const BAR_COLORS: Record<string, string> = {
@@ -28,7 +28,7 @@ export default function LeadRow({ lead, now, fresh = false }: { lead: LeadSummar
           </div>
           <div className="flex flex-col gap-1.5 min-w-[170px]">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold text-sm sm:text-base text-ink">عميل {lead.lead_id}</span>
+              <span className="font-bold text-sm sm:text-base text-ink">{customerLabel(lead.customer_name)}</span>
               <BandBadge band={lead.band} />
               {ready && <span className="rounded-full bg-accent/10 text-accent text-[11px] font-bold px-2 py-0.5">جاهز</span>}
             </div>
@@ -39,7 +39,7 @@ export default function LeadRow({ lead, now, fresh = false }: { lead: LeadSummar
         </div>
         <div className="text-xs sm:text-sm text-ink leading-relaxed sm:px-4">
           <span className="text-muted block text-[11px] mb-0.5">الاهتمام الرئيسي:</span>
-          <span className="font-medium">{formatValue(lead.main_interest)}</span>
+          <span className="font-medium">{interestLabel(lead.main_interest)}</span>
         </div>
         <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 text-xs text-muted">
           <ModeBadge mode={lead.mode} />

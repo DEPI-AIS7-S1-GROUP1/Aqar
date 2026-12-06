@@ -6,6 +6,7 @@ uvicorn
 pytest
 ruff
 langgraph
+langgraph-checkpoint-postgres
 openai
 numpy-financial
 alembic

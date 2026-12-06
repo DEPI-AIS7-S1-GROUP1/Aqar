@@ -56,6 +56,29 @@ class RealConversationStore:
         logger.info(f"Created conversation {conversation_id} for user {user_id}")
         return conversation_id
 
+    def get_or_create(self, user_id: str) -> tuple[str, bool]:
+        """The customer's open conversation, or a new one: (conversation_id, created).
+
+        Two POST /conversations at once (React runs the chat page's effect twice in dev)
+        created two conversations. A per-user advisory lock, held until this transaction
+        ends, makes the second call wait and then reuse the first one's conversation.
+        """
+        self.db.execute(sql_text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+                        {"key": f"conversation-create:{user_id}"})
+        row = self.db.execute(
+            sql_text("""
+                SELECT conversation_id FROM conversations
+                WHERE user_id = :user_id AND mode <> :closed
+                ORDER BY updated_at DESC, created_at DESC
+                LIMIT 1
+            """),
+            {"user_id": user_id, "closed": Mode.CLOSED.value},
+        ).fetchone()
+        if row is not None:
+            self.db.commit()  # releases the lock
+            return row.conversation_id, False
+        return self.create(user_id), True  # create() commits: releases the lock
+
     def add_message(
         self,
         conversation_id: str,
@@ -159,6 +182,24 @@ class RealConversationStore:
             ))
         
         return messages
+
+    def card_listing_ids(self, conversation_id: str) -> dict[str, list[str]]:
+        """message_id -> listing ids of the unit cards shown with that message.
+
+        The API rebuilds the cards from these ids on every read, so a reload shows
+        the same cards (with prices and plans as they are now).
+        """
+        result = self.db.execute(
+            sql_text("""
+                SELECT message_id, card_listing_ids
+                FROM messages
+                WHERE conversation_id = :conversation_id
+                  AND card_listing_ids IS NOT NULL
+                  AND cardinality(card_listing_ids) > 0
+            """),
+            {"conversation_id": conversation_id},
+        )
+        return {row.message_id: list(row.card_listing_ids) for row in result}
 
     def get_mode(self, conversation_id: str) -> Mode:
         """Get the current mode of a conversation.
