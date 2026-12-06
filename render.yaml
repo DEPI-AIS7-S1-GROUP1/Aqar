@@ -1,4 +1,4 @@
-# S2-M5-07 Render Blueprint (DRAFT, not applied yet).
+# S2-M5-07 Render Blueprint (applied 6 Dec 2026 for the live demo).
 # Only the API lives here. Neon (Postgres), Upstash (Redis) and Vercel (frontend) are created in their own dashboards.
 # Secret values are never written in this file: sync:false means "ask in the Render dashboard".
 services:
@@ -26,20 +26,20 @@ services:
         value: gemini
       - key: GEMINI_API_KEY
         sync: false
-      - key: GEMINI_MODEL        # optional override; the code default is gemini-3.5-flash
-        value: gemini-3.5-flash
+      - key: GEMINI_MODEL        # same model we tested locally (fast, free tier)
+        value: gemini-3.1-flash-lite
       - key: GROQ_API_KEY
         sync: false
-      # Switches: "1", "true" or "yes" (any case) = real (app/core/switches.py). Flip on Fri 4 Dec.
+      # Switches: "1", "true" or "yes" (any case) = real (app/core/switches.py). All real for the live demo.
       - key: USE_REAL_LISTINGS
-        value: "0"
+        value: "1"
       - key: USE_REAL_FINANCE
-        value: "0"
+        value: "1"
       - key: USE_REAL_RAG
-        value: "0"
+        value: "1"
       - key: USE_REAL_CONVERSATIONS
-        value: "0"
+        value: "1"
       - key: USE_REAL_LEADS
-        value: "0"
+        value: "1"
       - key: USE_REAL_AGENT
-        value: "0"
+        value: "1"
