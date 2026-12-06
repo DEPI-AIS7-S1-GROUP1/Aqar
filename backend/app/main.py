@@ -4,6 +4,10 @@ S0-T2-1 only adds /health so the compose healthcheck has something to call.
 Real routes (e.g. /conversations in S1-T8-2) go under app/api/v1.
 """
 
+import logging
+from contextlib import asynccontextmanager
+
+from anyio import to_thread
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -12,8 +16,27 @@ from app.api.v1 import router as api_v1_router
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.middleware import RequestTrackingMiddleware
+from app.core.privacy import install_log_redaction
+from app.services.registry import warm_up_agent
+
+# Before anything logs: mask emails and remove phone numbers in every log record.
+install_log_redaction()
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # The agent (and its checkpoint tables) is ready before the first chat request.
+    try:
+        await to_thread.run_sync(warm_up_agent)
+    except Exception as exc:  # noqa: BLE001  the first request will try again
+        logger.warning("agent warm-up failed: %s", type(exc).__name__)
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="AqarAI API",
     description="""
 AqarAI provides a comprehensive real estate platform with AI-powered property search and management.

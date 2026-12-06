@@ -21,9 +21,9 @@ Privacy: only canonical area ids, listing ids and counts leave this module.
 
 from __future__ import annotations
 
+import importlib
 import logging
 import math
-import os
 import threading
 import time
 from collections.abc import Callable
@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from app.contracts import AnalyticsResult, Band, CountItem
 from app.core.db import get_session
+from app.core.switches import use_real
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,9 @@ def read_runtime_metrics() -> tuple[float | None, float | None]:
     Anything else (module missing, other shape, error, NaN) gives None, never 0.
     """
     try:
-        from app.core import metrics  # type: ignore[attr-defined]
+        # import_module, not "from app.core import metrics": it always goes through
+        # sys.modules, so tests can replace or hide the module.
+        metrics = importlib.import_module("app.core.metrics")
     except ImportError:
         return None, None
     try:
@@ -247,11 +250,11 @@ _FAKE = FakeAnalyticsRepo()
 
 def get_analytics_repo(db: Annotated[Session, Depends(get_session)]) -> AnalyticsRepo:
     """Real repo when USE_REAL_LEADS=1, otherwise the in-memory fake."""
-    if os.getenv("USE_REAL_LEADS") == "1":
+    if use_real("USE_REAL_LEADS"):
         return RealAnalyticsRepo(db)
     return _FAKE
 
 
 def source_name() -> str:
     """Cache key part: which kind of repo is active right now."""
-    return "real" if os.getenv("USE_REAL_LEADS") == "1" else "fake"
+    return "real" if use_real("USE_REAL_LEADS") else "fake"

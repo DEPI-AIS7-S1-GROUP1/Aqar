@@ -10,6 +10,32 @@ import { api, ApiError } from "@/lib/api";
 import { markNotNew } from "@/lib/auth";
 import type { ChatMessage, ConversationView, Mode } from "@/lib/types";
 
+// One load-or-start at a time. React runs the mount effect twice in dev (StrictMode):
+// both runs got 404 from /mine and both called POST /conversations, so a new customer
+// got two conversations. Both runs now share this promise (the API also reuses the open
+// conversation, for calls from two tabs).
+let opening: Promise<ConversationView> | null = null;
+
+function openConversation(): Promise<ConversationView> {
+  if (!opening) {
+    opening = api
+      .myConversation()
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404) return api.startConversation();
+        throw e;
+      })
+      // An older backend answered with a list ([] for a new customer).
+      .then((c) => {
+        const found = Array.isArray(c) ? (c as ConversationView[])[0] : c;
+        return found ?? api.startConversation();
+      })
+      .finally(() => {
+        opening = null;
+      });
+  }
+  return opening;
+}
+
 interface Pending {
   tempId: string;
   text: string;
@@ -18,10 +44,30 @@ interface Pending {
 
 const POLL_MS = 3000;
 
+/** Never trust the server to send `messages`: a missing list becomes []. */
+function asView(c: ConversationView): ConversationView {
+  return { ...c, messages: Array.isArray(c.messages) ? c.messages : [] };
+}
+
 function mergeMessages(prev: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
   const seen = new Set(prev.map((m) => m.message_id));
   const add = incoming.filter((m) => !seen.has(m.message_id));
   return add.length ? [...prev, ...add] : prev;
+}
+
+/**
+ * Drop the pending copy of every user message the server now has. The backend saves
+ * the customer's message before the AI answers, so the poll can return it while the
+ * send request is still running: without this the message shows twice.
+ */
+function dropDelivered(pending: Pending[], incoming: ChatMessage[]): Pending[] {
+  let left = pending;
+  for (const m of incoming) {
+    if (m.role !== "user") continue;
+    const i = left.findIndex((p) => !p.failed && p.text.trim() === m.text.trim());
+    if (i >= 0) left = [...left.slice(0, i), ...left.slice(i + 1)];
+  }
+  return left;
 }
 
 /** Quick replies that match what the assistant just asked. */
@@ -54,15 +100,10 @@ export default function ChatClient() {
   // load or start the conversation
   useEffect(() => {
     let alive = true;
-    api
-      .myConversation()
-      .catch((e) => {
-        if (e instanceof ApiError && e.status === 404) return api.startConversation();
-        throw e;
-      })
+    openConversation()
       .then((c) => {
         if (!alive) return;
-        setConv(c);
+        setConv(asView(c));
         markNotNew();
       })
       .catch((e) => alive && setLoadError(e instanceof ApiError ? e.message : "مش قادرين نفتح المحادثة دلوقتي."));
@@ -78,21 +119,22 @@ export default function ChatClient() {
     const t = setInterval(() => {
       if (document.hidden) return;
       const c = convRef.current;
-      const last = c?.messages[c.messages.length - 1]?.message_id ?? null;
+      const msgs = c?.messages ?? [];
+      const last = msgs[msgs.length - 1]?.message_id ?? null;
       api
         .conversation(convId, last)
-        .then((v) =>
-          setConv((prev) =>
-            prev ? { ...prev, mode: v.mode, messages: mergeMessages(prev.messages, v.messages) } : prev
-          )
-        )
+        .then((v) => {
+          const fresh = v.messages ?? [];
+          setConv((prev) => (prev ? { ...prev, mode: v.mode, messages: mergeMessages(prev.messages ?? [], fresh) } : prev));
+          setPending((p) => dropDelivered(p, fresh));
+        })
         .catch(() => null);
     }, POLL_MS);
     return () => clearInterval(t);
   }, [convId]);
 
   // keep the newest message in view
-  const count = (conv?.messages.length ?? 0) + pending.length + (typing ? 1 : 0);
+  const count = (conv?.messages?.length ?? 0) + pending.length + (typing ? 1 : 0);
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [count]);
@@ -107,7 +149,7 @@ export default function ChatClient() {
       setTyping(c.mode === "AI_ACTIVE");
       try {
         const v = await api.send(c.conversation_id, text);
-        setConv((prev) => (prev ? { ...prev, mode: v.mode, messages: mergeMessages(prev.messages, v.messages) } : prev));
+        setConv((prev) => (prev ? { ...prev, mode: v.mode, messages: mergeMessages(prev.messages ?? [], v.messages ?? []) } : prev));
         setPending((p) => p.filter((x) => x.tempId !== tempId));
       } catch (e) {
         setPending((p) => p.map((x) => (x.tempId === tempId ? { ...x, failed: true } : x)));

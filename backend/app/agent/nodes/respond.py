@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Mapping
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.agent import llm
 from app.agent.deps import get_deps
 from app.agent.nodes.guard import (
+    HANDOFF_AFTER_FALLBACKS,
+    NEUTRAL_FALLBACK,
     SAFE_FALLBACK,
     generate_guarded,
     increment_guard_rejection,
+    log_rejection,
     sanitize_pii,
     validate_response,
 )
 from app.contracts import LeadState
+
+logger = logging.getLogger(__name__)
 
 _PLACEHOLDER = re.compile(r"\{(price|down_payment|monthly|slot):([^{}]+)\}")
 _MASK_NUMBERS = re.compile(r"(?<!\w)(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:\s*(?:million|millions|m|thousand|k))?", re.IGNORECASE)
@@ -109,8 +115,55 @@ def _prompt_context(state: Mapping[str, Any]) -> str:
     return _MASK_NUMBERS.sub("[معلومة رقمية؛ استخدم placeholder موثوقًا عند الحاجة]", safe)
 
 
+def _authorized_numbers(state: Mapping[str, Any]) -> list[Decimal]:
+    values: list[Decimal] = []
+    for item in state.get("authorized_numbers") or []:
+        try:
+            values.append(Decimal(str(item)))
+        except (InvalidOperation, ValueError):
+            continue
+    return values
+
+
+def _finish(updated: dict[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
+    """Pick the fallback line and track how many fallbacks came in a row.
+
+    A broker is offered (SAFE_FALLBACK) only after HANDOFF_AFTER_FALLBACKS fallbacks in
+    a row; before that the reply is a neutral line. A good reply resets the streak.
+    """
+    if updated.get("guard_fallback"):
+        streak = int(state.get("fallback_streak") or 0) + 1
+        updated["reply_text"] = SAFE_FALLBACK if streak >= HANDOFF_AFTER_FALLBACKS else NEUTRAL_FALLBACK
+        updated["sources"] = None
+    else:
+        streak = 0
+    updated["fallback_streak"] = streak
+    return updated
+
+
+def _log_answer_turn(updated: Mapping[str, Any]) -> None:
+    """One INFO line per answer turn: counts, score and guard result only, no text."""
+    stats = updated.get("answer_stats")
+    if not isinstance(stats, Mapping):
+        return
+    top = stats.get("top_score")
+    logger.info("answer: hits=%d top_score=%s guard=%s fallback=%s",
+                int(stats.get("hits") or 0),
+                f"{top:.3f}" if isinstance(top, (int, float)) else "none",
+                stats.get("guard") or "pass",
+                bool(updated.get("guard_fallback")))
+
+
 def respond_node(state: Mapping[str, Any], *, deps: Any | None = None) -> dict[str, Any]:
     """Generate a response template, substitute trusted values and run Number Guard."""
+    updated = _respond(state, deps)
+    if isinstance(state.get("lead_state"), LeadState):
+        _finish(updated, state)
+    _log_answer_turn(updated)
+    return updated
+
+
+def _respond(state: Mapping[str, Any], deps: Any | None) -> dict[str, Any]:
     updated = dict(state)
     lead_state = state.get("lead_state")
     if not isinstance(lead_state, LeadState):
@@ -119,6 +172,9 @@ def respond_node(state: Mapping[str, Any], *, deps: Any | None = None) -> dict[s
     existing = state.get("reply_text")
     if isinstance(existing, str) and existing.strip():
         substituted, sourced, resolved = resolve_placeholders(existing, state, lead_state, services)
+        # Numbers the producing node already sourced (the answer node: numbers written
+        # in the retrieved passages) stay authorized in this final check.
+        sourced = [*sourced, *_authorized_numbers(state)]
         verdict = validate_response(
             substituted,
             authorized_values=sourced,
@@ -127,10 +183,15 @@ def respond_node(state: Mapping[str, Any], *, deps: Any | None = None) -> dict[s
         if resolved and verdict.accepted:
             updated["reply_text"] = verdict.text
             return updated
+        log_rejection(verdict, f"respond:{state.get('route') or 'node'}")
+        if isinstance(updated.get("answer_stats"), Mapping):
+            updated["answer_stats"] = {**updated["answer_stats"],
+                                       "guard": f"blocked:{verdict.reason or 'rejected'}"}
         # Ask and RAG nodes already have their own one-retry guard. If an invalid
         # response somehow reaches this final boundary, fail closed and never leak it.
         failed_state = increment_guard_rejection(increment_guard_rejection(lead_state))
         updated["reply_text"] = SAFE_FALLBACK
+        updated["sources"] = None  # the fallback is not built from any source
         updated["lead_state"] = failed_state
         updated["guard_fallback"] = True
         return updated
@@ -161,7 +222,8 @@ def respond_node(state: Mapping[str, Any], *, deps: Any | None = None) -> dict[s
         return str(content or "")
 
     resolver = lambda template: resolve_placeholders(template, state, lead_state, services)
-    reply, updated_lead_state, used_fallback = generate_guarded(generate, lead_state, resolve=resolver)
+    reply, updated_lead_state, used_fallback = generate_guarded(
+        generate, lead_state, resolve=resolver, where="respond")
     updated["reply_text"] = reply
     updated["lead_state"] = updated_lead_state
     updated["guard_fallback"] = used_fallback

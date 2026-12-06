@@ -22,7 +22,7 @@ Rules: unknown is None, never 0. Nothing here logs slots, briefs or message text
 
 from __future__ import annotations
 
-import os
+import re
 import threading
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -32,12 +32,23 @@ from fastapi import Depends
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
-from app.contracts import Band, LeadBrief, LeadSummary, Mode
+from app.contracts import (
+    Band,
+    LeadBrief,
+    LeadState,
+    LeadSummary,
+    MatchedUnit,
+    Mode,
+    Score,
+    Slots,
+)
 from app.core.db import get_session
+from app.core.switches import use_real
 
 TAKEOVER_FROM = frozenset({Mode.AI_ACTIVE, Mode.HANDOFF_PENDING})
 RELEASE_FROM = frozenset({Mode.HUMAN_ACTIVE})
 CLOSE_FROM = frozenset({Mode.AI_ACTIVE, Mode.HANDOFF_PENDING, Mode.HUMAN_ACTIVE})
+IN_PROGRESS = "in_progress"  # brief trigger before any handoff (frontend label exists)
 
 
 class LeadNotFound(LookupError):
@@ -54,13 +65,17 @@ class ModeConflict(Exception):
 
 class BrokerLeadRepo(Protocol):
     def list_leads(self, band: Band | None = None) -> list[LeadSummary]:
-        """All leads, highest score first. ``band`` filters when given."""
+        """All leads: waiting for a broker first, then highest score. ``band`` filters."""
         ...
 
     def get_summary(self, lead_id: str) -> LeadSummary | None: ...
 
     def get_brief(self, lead_id: str) -> LeadBrief | None:
         """Latest handoff brief, or None when the AI has not handed this lead over yet."""
+        ...
+
+    def current_brief(self, lead_id: str) -> LeadBrief | None:
+        """A brief built from the lead as it is now (no handoff needed); None if no lead."""
         ...
 
     def transition(self, lead_id: str, allowed_from: Iterable[Mode], to: Mode,
@@ -73,8 +88,9 @@ class BrokerLeadRepo(Protocol):
 
 
 def _sorted(leads: list[LeadSummary]) -> list[LeadSummary]:
-    # Highest score first; newest message first inside the same score.
-    return sorted(leads, key=lambda s: (-s.score, -s.last_message_at.timestamp()))
+    # Customers waiting for a broker first; then highest score, newest message first.
+    return sorted(leads, key=lambda s: (s.mode != Mode.HANDOFF_PENDING, -s.score,
+                                        -s.last_message_at.timestamp()))
 
 
 # --------------------------------------------------------------------------- fake
@@ -125,6 +141,13 @@ class FakeBrokerLeadRepo:
         with self._lock:
             return self._briefs.get(lead_id)
 
+    def current_brief(self, lead_id: str) -> LeadBrief | None:
+        with self._lock:
+            found = self._leads.get(lead_id)
+        if found is None:
+            return None
+        return brief_from_state(lead_id, found.score, found.band, Slots(), [], [])
+
     def has_lead(self, lead_id: str) -> bool:
         with self._lock:
             return lead_id in self._leads
@@ -152,15 +175,21 @@ class FakeBrokerLeadRepo:
 
 # --------------------------------------------------------------------------- real
 
+# The customer's name comes from users; the phone from user_contacts, and only when
+# contact_consent is true (contracts-v2.2). Neither is ever passed to the agent.
 _SUMMARY_SQL = """
 SELECT l.lead_id, l.conversation_id, l.score, l.band,
        COALESCE(c.mode, l.mode) AS mode,
        l.main_interest,
        COALESCE((SELECT max(m.created_at) FROM messages m
                  WHERE m.conversation_id = l.conversation_id), l.updated_at)
-           AS last_message_at
+           AS last_message_at,
+       u.name AS customer_name,
+       CASE WHEN uc.contact_consent THEN uc.phone END AS customer_phone
 FROM leads l
 LEFT JOIN conversations c ON c.conversation_id = l.conversation_id
+LEFT JOIN users u ON u.user_id = COALESCE(c.user_id, l.user_id)
+LEFT JOIN user_contacts uc ON uc.user_id = u.user_id
 """
 
 
@@ -168,7 +197,59 @@ def _summary(row) -> LeadSummary:
     return LeadSummary(lead_id=row.lead_id, conversation_id=row.conversation_id,
                        score=row.score, band=Band(row.band), mode=Mode(row.mode),
                        main_interest=row.main_interest,
-                       last_message_at=row.last_message_at)
+                       last_message_at=row.last_message_at,
+                       customer_name=getattr(row, "customer_name", None),
+                       customer_phone=getattr(row, "customer_phone", None))
+
+
+def brief_from_state(lead_id: str, score: int, band: Band, slots: Slots,
+                     reasons: list[str], shown_listing_ids: list[str]) -> LeadBrief:
+    """A brief from the lead as it is now, for a lead the AI has not handed over yet.
+
+    Same shape as the handoff brief (trigger ``in_progress``). The broker reads the
+    messages from GET /conversations/{id}, which the lead page already loads.
+    """
+    from app.agent.nodes.handoff import build_lead_brief
+
+    state = LeadState(conversation_id="", lead_id=lead_id, slots=slots,
+                      score=Score(value=score, band=band, reasons=reasons),
+                      shown_listing_ids=shown_listing_ids)
+    brief = build_lead_brief({"lead_state": state})
+    return brief.model_copy(update={"trigger": IN_PROGRESS})
+
+
+_SCORE_EVENT = re.compile(r"^Score changed from -?\d+ to -?\d+: ")
+
+
+def event_reasons(reason: str) -> list[str]:
+    """The reason codes of a score event ("Score changed from 5 to 15: a: +5; b: +10").
+
+    The latest event holds every factor of the current score, as codes the broker UI
+    maps to Arabic ("confirmed area: +5" -> "العميل أكد المنطقة (+٥)").
+    """
+    body = _SCORE_EVENT.sub("", reason, count=1)
+    if body == "no confirmed scoring factors":
+        return []
+    return [part.strip() for part in body.split("; ") if part.strip()]
+
+
+def with_shown_units(brief: LeadBrief, shown_ids: list[str]) -> LeadBrief:
+    """Add every card the customer was shown (saved with the messages) to a brief.
+
+    The handoff brief only knew the units in the agent's state at handoff time (lost on a
+    restart before checkpoints were persisted). Units it already has keep their plan and
+    affordability; the others are added as "unknown". A missing summary is built here.
+    """
+    from app.agent.nodes.handoff import build_summary
+
+    known = {unit.listing_id for unit in brief.matched_units}
+    extra = [MatchedUnit(listing_id=i, affordability="unknown")
+             for i in dict.fromkeys(shown_ids) if i and i not in known]
+    units = [*brief.matched_units, *extra]
+    summary = brief.summary_text
+    if extra or summary is None:
+        summary = build_summary(brief.confirmed, units, brief.trigger, brief.open_questions)
+    return brief.model_copy(update={"matched_units": units, "summary_text": summary})
 
 
 class RealBrokerLeadRepo:
@@ -179,7 +260,8 @@ class RealBrokerLeadRepo:
 
     def list_leads(self, band: Band | None = None) -> list[LeadSummary]:
         sql = _SUMMARY_SQL + (" WHERE l.band = :band" if band is not None else "")
-        sql += " ORDER BY l.score DESC, last_message_at DESC, l.lead_id"
+        sql += (" ORDER BY (COALESCE(c.mode, l.mode) = 'HANDOFF_PENDING') DESC,"
+                " l.score DESC, last_message_at DESC, l.lead_id")
         params = {"band": band.value} if band is not None else {}
         return [_summary(r) for r in self.db.execute(text(sql), params)]
 
@@ -188,12 +270,38 @@ class RealBrokerLeadRepo:
                               {"lead_id": lead_id}).fetchone()
         return _summary(row) if row else None
 
+    def _shown_ids(self, conversation_id: str) -> list[str]:
+        """Every card listing id of every AI message, in order, without duplicates."""
+        return list(dict.fromkeys(listing_id for r in self.db.execute(
+            text("SELECT card_listing_ids FROM messages WHERE conversation_id = :cid "
+                 "AND card_listing_ids IS NOT NULL ORDER BY created_at"),
+            {"cid": conversation_id}) for listing_id in (r.card_listing_ids or [])))
+
     def get_brief(self, lead_id: str) -> LeadBrief | None:
         row = self.db.execute(
-            text("SELECT brief FROM handoffs WHERE lead_id = :lead_id "
-                 "ORDER BY at DESC, handoff_id DESC LIMIT 1"),
+            text("SELECT h.brief, l.conversation_id FROM handoffs h "
+                 "JOIN leads l ON l.lead_id = h.lead_id WHERE h.lead_id = :lead_id "
+                 "ORDER BY h.at DESC, h.handoff_id DESC LIMIT 1"),
             {"lead_id": lead_id}).fetchone()
-        return LeadBrief.model_validate(row.brief) if row else None
+        if row is None:
+            return None
+        return with_shown_units(LeadBrief.model_validate(row.brief),
+                                self._shown_ids(row.conversation_id))
+
+    def current_brief(self, lead_id: str) -> LeadBrief | None:
+        row = self.db.execute(
+            text("SELECT lead_id, conversation_id, score, band, slots FROM leads "
+                 "WHERE lead_id = :lead_id"), {"lead_id": lead_id}).fetchone()
+        if row is None:
+            return None
+        latest = self.db.execute(
+            text("SELECT reason FROM lead_events WHERE lead_id = :lead_id "
+                 "ORDER BY at DESC, event_id DESC LIMIT 1"), {"lead_id": lead_id}).fetchone()
+        reasons = event_reasons(latest.reason) if latest else []
+        shown = self._shown_ids(row.conversation_id)
+        slots = Slots.model_validate(row.slots) if isinstance(row.slots, dict) else Slots()
+        return brief_from_state(row.lead_id, row.score, Band(row.band), slots,
+                                list(dict.fromkeys(reasons)), shown)
 
     def transition(self, lead_id: str, allowed_from: Iterable[Mode], to: Mode,
                    broker_id: str) -> LeadSummary:
@@ -254,6 +362,6 @@ _FAKE = FakeBrokerLeadRepo.seeded()
 
 def get_broker_lead_repo(db: Annotated[Session, Depends(get_session)]) -> BrokerLeadRepo:
     """Real repo when USE_REAL_LEADS=1, otherwise the seeded in-memory fake."""
-    if os.getenv("USE_REAL_LEADS") == "1":
+    if use_real("USE_REAL_LEADS"):
         return RealBrokerLeadRepo(db)
     return _FAKE

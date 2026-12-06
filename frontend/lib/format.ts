@@ -56,6 +56,7 @@ export const AREAS: { key: string; label: string; short: string }[] = [
     label: "الساحل الشمالي - رأس الحكمة",
     short: "الساحل",
   },
+  { key: "maadi", label: "المعادي", short: "المعادي" },
 ];
 
 export function areaLabel(key: string | null | undefined): string {
@@ -82,8 +83,78 @@ export const PURPOSE_LABEL: Record<string, string> = {
 
 export const TRIGGER_LABEL: Record<string, string> = {
   visit_or_reserve: "طلب معاينة أو حجز",
+  hot_visit_or_reserve: "طلب معاينة أو حجز",
+  repeat_visit: "طلب معاينة أكتر من مرة",
   human_request: "طلب يكلم حد من الفريق",
   sensitive_topic: "موضوع حساس (خصم / عقد)",
   ai_failure: "المساعد محتاج مساعدة",
   off_topic_limit: "رسائل كتير بره الموضوع",
 };
+
+const UNIT_TYPE_LABEL: Record<string, string> = {
+  apartment: "شقة",
+  villa: "فيلا",
+  townhouse: "تاون هاوس",
+  twinhouse: "توين هاوس",
+  duplex: "دوبلكس",
+  penthouse: "بنتهاوس",
+  chalet: "شاليه",
+  studio: "ستوديو",
+};
+
+/** Broker list "main interest": "sheikh_zayed, 3 bedrooms" -> "الشيخ زايد، ٣ غرف". */
+export function interestLabel(text: string | null | undefined): string {
+  if (!text) return UNKNOWN;
+  return text
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      if (AREAS.some((a) => a.key === part)) return areaLabel(part);
+      if (UNIT_TYPE_LABEL[part]) return UNIT_TYPE_LABEL[part];
+      const beds = part.match(/^(\d+) bedrooms?$/);
+      if (beds) return `${Number(beds[1]).toLocaleString("ar-EG")} غرف`;
+      return part;
+    })
+    .join("، ");
+}
+
+const AFFORDABILITY_REASON: Record<string, string> = {
+  fit: "فيه وحدات مناسبة لميزانيته",
+  tight: "الوحدات على حد ميزانيته",
+  not_fit: "الوحدات أعلى من ميزانيته",
+  unknown: "مقدرناش نحسب الوحدات تناسب ميزانيته ولا لأ",
+};
+
+const FIXED_REASON: Record<string, string> = {
+  "confirmed down payment": "العميل أكد المقدم المتاح",
+  "confirmed monthly capacity": "العميل أكد القسط الشهري",
+  "confirmed area": "العميل أكد المنطقة",
+  "visit or reserve request": "طلب معاينة أو حجز",
+  "human request": "طلب يكلم وسيط",
+};
+
+function points(raw: string): string {
+  const n = Number(raw);
+  return `(${n > 0 ? "+" : ""}${n.toLocaleString("ar-EG")})`;
+}
+
+/** One API score reason ("confirmed down payment: +10") in Egyptian Arabic. */
+export function reasonLabel(reason: string): string {
+  const text = reason.trim();
+  if (text.startsWith("12m+ timeline")) return "ناوي يشتري بعد أكتر من سنة: التقييم مايوصلش Hot";
+  const m = text.match(/^(.+?):\s*([+-]?\d+)$/);
+  if (!m) return text; // not a known code: shown as sent
+  const [, code, pts] = m;
+  if (FIXED_REASON[code]) return `${FIXED_REASON[code]} ${points(pts)}`;
+  const timeline = code.match(/^timeline (\S+)$/);
+  if (timeline) return `ناوي يشتري ${TIMELINE_LABEL[timeline[1]] ?? timeline[1]} ${points(pts)}`;
+  const fit = code.match(/^affordability (\w+)$/);
+  if (fit) return `${AFFORDABILITY_REASON[fit[1]] ?? fit[1]} ${points(pts)}`;
+  return text;
+}
+
+/** The customer's name for broker views; never the phone or the email. */
+export function customerLabel(name: string | null | undefined): string {
+  return name?.trim() || "عميل بدون اسم";
+}

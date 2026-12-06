@@ -1,9 +1,17 @@
 """S1-T2-1 Alembic environment. Reads the database URL from DATABASE_URL only."""
 
 import os
+import sys
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import create_engine, pool
+
+# backend/ on the path, then the repo-root .env (variables already set win).
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from app.core.env import load_repo_env
+
+load_repo_env()
 
 config = context.config
 

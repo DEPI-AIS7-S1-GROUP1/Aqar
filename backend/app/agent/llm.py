@@ -24,7 +24,8 @@ logger = logging.getLogger(__name__)
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 
-DEFAULT_GEMINI_MODEL = "gemini-2.0-flash"
+# gemini-2.0-flash was shut down on 1 June 2026. GEMINI_MODEL overrides this default.
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
 DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
 
 

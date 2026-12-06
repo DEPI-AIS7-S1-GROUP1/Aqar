@@ -7,8 +7,13 @@ Supports a local .env file without requiring it to be committed.
 import os
 from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.env import load_repo_env
+
+# Repo-root .env -> os.environ before Settings is built (existing env vars win).
+load_repo_env()
 
 
 class Settings(BaseSettings):
@@ -66,7 +71,9 @@ class Settings(BaseSettings):
 
     # Model configuration
     model_config = SettingsConfigDict(
-        env_file=".env",
+        # .env in the current folder (as before). Off when AQARAI_LOAD_DOTENV=0, which
+        # tests/conftest.py sets so tests never read a developer's real .env.
+        env_file=None if os.getenv("AQARAI_LOAD_DOTENV", "1").strip() == "0" else ".env",
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",
@@ -82,7 +89,7 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
         return [self.CORS_ORIGINS]
 
-    def model_post_init(self, __context: Any) -> None:
+    def model_post_init(self, context: Any, /) -> None:
         """Validate critical settings after initialization."""
         # Warn if JWT_SECRET is not set (but don't fail - allow development mode)
         if not self.JWT_SECRET:

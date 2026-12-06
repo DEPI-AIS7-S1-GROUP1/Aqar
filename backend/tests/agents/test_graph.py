@@ -65,7 +65,8 @@ def test_lead_brief_is_built_only_from_existing_state():
     assert brief.confirmed.areas == ["new_cairo"]
     assert brief.score == 80
     assert brief.matched_units[0].listing_id == "NC-001"
-    assert brief.summary_text is None
+    # Rule-based summary from the same state (no LLM), see test_lead_brief_units_summary.
+    assert brief.summary_text.startswith("العميل بيدور على وحدة في التجمع.")
     assert all("@" not in str(item) for item in brief.model_dump().values())
 
 
@@ -169,7 +170,8 @@ def test_end_to_end_scoring_handoff_interrupt_and_broker_resume(monkeypatch):
         final_turn = agent.run_turn("conversation-e2e", message)
         observed_scores.append(final_turn.lead_state.score.value)
 
-    assert observed_scores == [0, 5, 5, 25, 25, 55, 55, 55, 80, 100]
+    # A value the customer states counts at once; the "أيوه ... صح" turns change nothing.
+    assert observed_scores == [5, 5, 25, 25, 55, 55, 55, 80, 80, 100]
     assert final_turn is not None
     assert final_turn.mode == Mode.HANDOFF_PENDING
     assert final_turn.reply_text == CUSTOMER_HANDOFF_MESSAGE

@@ -6,9 +6,10 @@ Tests verify:
 3. Missing listing ID returns 404
 """
 
-import pytest
-from fastapi.testclient import TestClient
+from datetime import UTC
 from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
 
 from app.contracts import Listing, ListingPage, SearchQuery
 from app.main import app
@@ -223,12 +224,12 @@ class TestGetListingById:
 
     def test_existing_listing_returns_200(self):
         """Verify existing listing returns 200 with listing data."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         mock_listing = Listing(
             listing_id="TEST-001",
             source_url="https://example.com/test",
-            collected_at=datetime.now(timezone.utc),
+            collected_at=datetime.now(UTC),
             collected_by="Test",
             verified_by=None,
             area="new_cairo",
@@ -265,7 +266,7 @@ class TestListAreas:
     """Test GET /api/v1/listings/meta/areas."""
 
     def test_areas_endpoint_returns_canonical_list(self):
-        """Verify /meta/areas returns all 6 canonical areas."""
+        """Verify /meta/areas returns all 7 canonical areas."""
         response = client.get("/api/v1/listings/meta/areas")
 
         assert response.status_code == 200
@@ -274,8 +275,8 @@ class TestListAreas:
         # Should return a list
         assert isinstance(data, list)
 
-        # Should have 6 areas
-        assert len(data) == 6
+        # Should have 7 areas
+        assert len(data) == 7
 
         # Verify structure of each area
         area_ids = [area["id"] for area in data]
@@ -286,6 +287,7 @@ class TestListAreas:
             "new_capital",
             "mostakbal_city",
             "north_coast_ras_el_hekma",
+            "maadi",
         ]
 
         assert set(area_ids) == set(expected_ids)
@@ -303,12 +305,12 @@ class TestResponseContracts:
 
     def test_listing_page_structure(self):
         """Verify ListingPage response has correct structure."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         mock_listing = Listing(
             listing_id="TEST-001",
             source_url="https://example.com/test",
-            collected_at=datetime.now(timezone.utc),
+            collected_at=datetime.now(UTC),
             collected_by="Test",
             verified_by=None,
             area="new_cairo",
@@ -352,12 +354,12 @@ class TestResponseContracts:
 
     def test_unknown_values_as_null(self):
         """Verify unknown values are null, never 0."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         mock_listing = Listing(
             listing_id="TEST-001",
             source_url="https://example.com/test",
-            collected_at=datetime.now(timezone.utc),
+            collected_at=datetime.now(UTC),
             collected_by="Test",
             verified_by=None,
             area="new_cairo",

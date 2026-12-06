@@ -12,18 +12,10 @@ Run migrations first: alembic upgrade head
 Set DATABASE_URL environment variable for test database.
 """
 
-import uuid
-from datetime import datetime, timezone
-from unittest.mock import Mock, patch, MagicMock
 
-import pytest
 from fastapi.testclient import TestClient
 
-from app.contracts import Mode
-from app.core.auth import create_access_token
 from app.main import app
-from app.services.interfaces import AgentTurn
-from app.services.registry import get_agent
 
 client = TestClient(app, raise_server_exceptions=False)
 

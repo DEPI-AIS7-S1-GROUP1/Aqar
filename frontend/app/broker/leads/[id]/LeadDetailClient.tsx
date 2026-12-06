@@ -12,14 +12,16 @@ import { UnitPhoto } from "@/components/units/UnitCard";
 import { api, ApiError } from "@/lib/api";
 import {
   areaLabel,
+  customerLabel,
   formatEgp,
   formatValue,
   PURPOSE_LABEL,
   TIMELINE_LABEL,
   TRIGGER_LABEL,
   UNKNOWN,
+  reasonLabel,
 } from "@/lib/format";
-import type { ConversationView, LeadBrief, Listing, Mode } from "@/lib/types";
+import type { ConversationView, LeadBrief, LeadSummary, Listing, Mode } from "@/lib/types";
 
 const POLL_MS = 3000;
 
@@ -48,6 +50,7 @@ export default function LeadDetailClient() {
   const { id } = useParams<{ id: string }>();
   const [brief, setBrief] = useState<LeadBrief | null>(null);
   const [conv, setConv] = useState<ConversationView | null>(null);
+  const [summary, setSummary] = useState<LeadSummary | null>(null);
   const [units, setUnits] = useState<Record<string, Listing>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -58,7 +61,9 @@ export default function LeadDetailClient() {
   const refresh = useCallback(async () => {
     const [b, leads] = await Promise.all([api.brokerLead(id), api.brokerLeads()]);
     setBrief(b);
-    const convId = leads.find((l) => l.lead_id === id)?.conversation_id;
+    const lead = leads.find((l) => l.lead_id === id) ?? null;
+    setSummary(lead);
+    const convId = lead?.conversation_id;
     if (convId) setConv(await api.conversation(convId));
     return b;
   }, [id]);
@@ -161,9 +166,15 @@ export default function LeadDetailClient() {
         ) : (
           <div className="msg-in bg-white border border-line/40 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl sm:text-3xl font-[900] text-ink tracking-tight">عميل {brief.lead_id}</h1>
+              <h1 className="text-2xl sm:text-3xl font-[900] text-ink tracking-tight">{customerLabel(summary?.customer_name)}</h1>
               <BandBadge band={brief.band} score={brief.score} />
               <ModeBadge mode={mode} />
+              {/* Only sent by the API when the customer agreed to be contacted. */}
+              {summary?.customer_phone && (
+                <a href={`tel:${summary.customer_phone}`} dir="ltr" className="rounded-full bg-sand px-3 py-1 text-sm font-bold text-ink">
+                  {summary.customer_phone}
+                </a>
+              )}
             </div>
 
             {/* Takeover controls */}
@@ -303,7 +314,7 @@ export default function LeadDetailClient() {
                     {brief.reasons.map((r) => (
                       <li key={r} className="flex items-start gap-2">
                         <span className="mt-2 w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-                        {r}
+                        {reasonLabel(r)}
                       </li>
                     ))}
                   </ul>

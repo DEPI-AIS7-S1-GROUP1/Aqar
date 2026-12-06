@@ -5,22 +5,71 @@ Implements S2-M2-05 task requirements.
 """
 
 import logging
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as TurnTimeout
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.contracts import ChatMessage, MessageRole, Mode, UnitCard
-from app.core.auth import get_current_user, require_role
+from app.agent.nodes.guard import NEUTRAL_FALLBACK
+from app.agent.nodes.handoff import (
+    HANDOFF_MESSAGE_ASK_CONTACT,
+    HANDOFF_MESSAGE_WITH_PHONE,
+)
+from app.contracts import (
+    AffordabilityResult,
+    ChatMessage,
+    LeadState,
+    Mode,
+    Slots,
+    SourceRef,
+    UnitCard,
+)
+from app.core.auth import get_current_user, public_listing, require_role
 from app.core.db import get_session
-from app.services.conversation_store import get_conversation_store, RealConversationStore
-from app.services.interfaces import Agent, Finance, ListingRepo
+from app.services.conversation_store import (
+    RealConversationStore,
+    get_conversation_store,
+)
+from app.services.interfaces import Agent, AgentTurn, Finance, ListingRepo
 from app.services.registry import get_agent, get_finance, get_listing_repo
 
 logger = logging.getLogger(__name__)
+
+# A chat turn never hangs the request: after this many seconds the customer gets the
+# normal fallback reply (HTTP 200). The late turn finishes in the background; its reply
+# is dropped. Override with AGENT_TURN_TIMEOUT_S.
+DEFAULT_AGENT_TURN_TIMEOUT_S = 45.0
+_TURN_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="agent-turn")
+
+
+def _turn_timeout_s() -> float:
+    try:
+        return float(os.getenv("AGENT_TURN_TIMEOUT_S") or DEFAULT_AGENT_TURN_TIMEOUT_S)
+    except ValueError:
+        return DEFAULT_AGENT_TURN_TIMEOUT_S
+
+
+def _run_turn_with_timeout(agent: Agent, conversation_id: str, text: str) -> AgentTurn:
+    """agent.run_turn with a time limit; errors from the turn are raised as before."""
+    timeout = _turn_timeout_s()
+    future = _TURN_EXECUTOR.submit(agent.run_turn, conversation_id, text)
+    try:
+        return future.result(timeout=timeout)
+    except TurnTimeout:
+        # One line, no user text.
+        logger.warning("agent turn timed out after %.0fs conversation=%s", timeout,
+                       conversation_id)
+        turn = AgentTurn()
+        turn.reply_text, turn.card_listing_ids, turn.sources = NEUTRAL_FALLBACK, [], None
+        turn.mode = Mode.AI_ACTIVE
+        return turn
 
 router = APIRouter()
 
@@ -89,85 +138,128 @@ class ChatTurnRequest(BaseModel):
 
 # ---- Helper Functions ----
 
+_STATUS_ORDER = {"fit": 0, "tight": 1, "unknown": 2, "not_fit": 3}
+# AffordabilityResult.reason must hold no digits. Used for units whose plan cannot be
+# computed (no plan, or no published down payment) so the card still gets a badge.
+_REASON_NO_PLAN = "خطة السداد للوحدة دي مش منشورة كاملة، فمش هنقدر نحكم دلوقتي."
+FLAG_PLAN_NOT_PUBLISHED = "plan_not_published"
+
+
+def _unknown_affordability(listing_id: str, plan_id: str, missing: list[str]) -> AffordabilityResult:
+    return AffordabilityResult(
+        listing_id=listing_id,
+        plan_id=plan_id,
+        status="unknown",
+        reason=_REASON_NO_PLAN,
+        flags=[FLAG_PLAN_NOT_PUBLISHED],
+        missing_fields=missing or ["payment_plan"],
+    )
+
+
+def _card_for(listing, plans, slots: Slots, finance: Finance) -> UnitCard:
+    """The listing with its best plan for this customer (fit, tight, unknown, not_fit).
+
+    Unknown is a result, never null: a listing with no plan, or whose plans the
+    calculator cannot build (inputs not published), gets status "unknown" with flags.
+    Only a calculator that is not implemented at all (the fake) leaves it null.
+    """
+    best = None  # (rank, index, plan_result, affordability)
+    not_computable: list[str] | None = None
+    for index, payment_plan in enumerate(plans):
+        try:
+            built = finance.build_plan(listing, payment_plan)
+        except NotImplementedError:
+            continue
+        except ValueError as exc:  # PlanNotComputable
+            if not_computable is None:
+                not_computable = list(getattr(exc, "missing_fields", None) or [])
+            continue
+        try:
+            affordability = finance.affordability(slots, built)
+        except NotImplementedError:
+            affordability = None
+        rank = _STATUS_ORDER.get(affordability.status, 2) if affordability else 2
+        if best is None or (rank, index) < best[:2]:
+            best = (rank, index, built, affordability)
+    if best is not None:
+        return UnitCard(listing=listing, plan=best[2], affordability=best[3])
+    if not plans:
+        return UnitCard(listing=listing, affordability=_unknown_affordability(
+            listing.listing_id, "none", ["payment_plan"]))
+    if not_computable is not None:
+        return UnitCard(listing=listing, affordability=_unknown_affordability(
+            listing.listing_id, plans[0].plan_id, not_computable))
+    return UnitCard(listing=listing)
+
+
 def build_unit_cards(
     listing_ids: list[str],
-    lead_state,  # LeadState | None
+    slots: Slots | None,
     listing_repo: ListingRepo,
     finance: Finance,
 ) -> list[UnitCard]:
-    """Build UnitCards from listing IDs.
-    
-    For each listing:
-    - Retrieve listing from repository
-    - Get first available payment plan
-    - Build financial plan using finance service
-    - Find affordability info from lead_state if available
-    - Return UnitCard
-    
-    Handles errors gracefully - skips problematic listings rather than failing entire request.
-    
-    Args:
-        listing_ids: List of listing IDs to build cards for
-        lead_state: Optional LeadState with affordability information
-        listing_repo: Listing repository service
-        finance: Finance calculator service
-        
-    Returns:
-        List of UnitCard objects
+    """One UnitCard per listing id, in order; unknown listings are skipped.
+
+    Affordability uses the customer's CONFIRMED slots (finance.affordability).
+    Errors skip one card rather than failing the whole request.
     """
+    slots = slots if isinstance(slots, Slots) else Slots()
     cards = []
-    
     for listing_id in listing_ids:
         try:
-            # Get listing
             listing = listing_repo.get(listing_id)
             if not listing:
-                logger.warning(f"Listing {listing_id} not found, skipping card")
+                logger.warning("Listing %s not found, skipping card", listing_id)
                 continue
-            
-            # Get payment plans
-            plans = listing_repo.plans_for(listing_id)
-            if not plans:
-                logger.warning(f"No plans for listing {listing_id}, skipping card")
-                continue
-            
-            # Use first plan
-            first_plan = plans[0]
-            
-            # Build financial plan
-            try:
-                plan_result = finance.build_plan(listing, first_plan)
-            except NotImplementedError:
-                # FakeFinance doesn't implement build_plan yet
-                logger.debug(f"Finance service not implemented, skipping card for {listing_id}")
-                continue
-            
-            # Find affordability from lead_state
-            # Note: LeadState.affordability contains AffordabilityEntry objects,
-            # not full AffordabilityResult. For now, we can't reconstruct the full
-            # affordability details without calling finance.affordability() again.
-            affordability = None
-            if lead_state and hasattr(lead_state, 'affordability'):
-                for entry in lead_state.affordability:
-                    if entry.listing_id == listing_id and entry.plan_id == first_plan.plan_id:
-                        # We found a matching entry but can't build full AffordabilityResult
-                        # from just the entry. Setting to None for now.
-                        # Real implementation would call finance.affordability() here
-                        # or cache the full results in lead_state
-                        break
-            
-            # Build card
-            cards.append(UnitCard(
-                listing=listing,
-                plan=plan_result,
-                affordability=affordability
-            ))
-            
-        except Exception as e:
-            logger.error(f"Error building card for listing {listing_id}: {e}", exc_info=True)
-            continue
-    
+            # Chat cards go to customers: no internal notes.
+            cards.append(_card_for(public_listing(listing), listing_repo.plans_for(listing_id),
+                                   slots, finance))
+        except Exception:
+            logger.exception("Error building card for listing %s", listing_id)
     return cards
+
+
+def _lead_slots(db: Session, conversation_id: str) -> Slots:
+    """The lead's current slots (leads.slots), or empty slots when there is no lead yet."""
+    try:
+        row = db.execute(
+            text("SELECT slots FROM leads WHERE conversation_id = :c"),
+            {"c": conversation_id},
+        ).fetchone()
+        data = getattr(row, "slots", None) if row is not None else None
+        return Slots.model_validate(data) if isinstance(data, dict) else Slots()
+    except (SQLAlchemyError, ValidationError):
+        logger.warning("Could not read lead slots for conversation %s", conversation_id)
+        return Slots()
+
+
+def _with_cards(
+    messages: list[ChatMessage],
+    card_ids: dict[str, list[str]],
+    slots: Slots | None,
+    listing_repo: ListingRepo,
+    finance: Finance,
+) -> list[ChatMessage]:
+    """Rebuild each AI message's cards from the listing ids saved with it."""
+    result = []
+    for msg in messages:
+        ids = card_ids.get(msg.message_id) or []
+        cards = build_unit_cards(ids, slots, listing_repo, finance) if msg.role == "ai" and ids else []
+        result.append(msg.model_copy(update={"cards": cards}))
+    return result
+
+
+def _card_ids(store, conversation_id: str) -> dict[str, list[str]]:
+    reader = getattr(store, "card_listing_ids", None)
+    return reader(conversation_id) if callable(reader) else {}
+
+
+def _turn_sources(agent_turn) -> list[SourceRef] | None:
+    """The turn's source chips, or None. Agents built before contracts-v2.1 have none."""
+    sources = getattr(agent_turn, "sources", None)
+    if not isinstance(sources, list) or not sources:
+        return None
+    return [s if isinstance(s, SourceRef) else SourceRef.model_validate(s) for s in sources]
 
 
 # ---- API Endpoints ----
@@ -177,8 +269,12 @@ def build_unit_cards(
     response_model=ConversationView,
     status_code=status.HTTP_201_CREATED,
     summary="Create new conversation",
-    description="Create a new conversation with AI greeting. Customer only.",
+    description=(
+        "Create a new conversation with AI greeting, or return the customer's open one "
+        "(200) so the chat never has two. Customer only."
+    ),
     responses={
+        200: {"description": "The customer's existing open conversation"},
         201: {"description": "Conversation created with AI greeting"},
         401: {"description": "Not authenticated"},
         403: {"description": "Not a customer"},
@@ -188,11 +284,21 @@ def build_unit_cards(
 def create_conversation(
     user: Annotated[dict, Depends(require_role("customer"))],
     store: Annotated[RealConversationStore, Depends(get_conversation_store)],
+    response: Response,
 ) -> ConversationView:
-    """Create new conversation with AI greeting."""
-    # 1. Create conversation
-    conversation_id = store.create(user["user_id"])
-    
+    """Create new conversation with AI greeting (or reuse the open one)."""
+    # 1. Reuse the customer's open conversation, or create one (one at a time per user)
+    get_or_create = getattr(store, "get_or_create", None)
+    if callable(get_or_create):
+        conversation_id, created = get_or_create(user["user_id"])
+    else:  # test doubles without get_or_create
+        conversation_id, created = store.create(user["user_id"]), True
+    if not created:
+        response.status_code = status.HTTP_200_OK
+        return ConversationView(conversation_id=conversation_id,
+                                mode=store.get_mode(conversation_id),
+                                messages=store.messages(conversation_id))
+
     # 2. Add AI greeting
     greeting = "أهلاً! أنا مساعد AqarAI. ممكن أساعدك تلاقي وحدة سكنية مناسبة ليك؟"
     store.add_message(
@@ -217,46 +323,49 @@ def create_conversation(
 
 @router.get(
     "/mine",
-    response_model=list[ConversationView],
-    summary="Get my conversations",
-    description="Get all conversations for the authenticated customer. Customer only.",
+    response_model=ConversationView,
+    summary="Get my conversation",
+    description=(
+        "The authenticated customer's latest conversation. 404 when there is none yet: "
+        "the frontend then calls POST /conversations. Customer only."
+    ),
     responses={
-        200: {"description": "Conversations retrieved"},
+        200: {"description": "Latest conversation"},
         401: {"description": "Not authenticated"},
         403: {"description": "Not a customer"},
+        404: {"description": "No conversation yet"},
     },
     tags=["conversations"],
 )
-def get_my_conversations(
+def get_my_conversation(
     user: Annotated[dict, Depends(require_role("customer"))],
     db: Annotated[Session, Depends(get_session)],
     store: Annotated[RealConversationStore, Depends(get_conversation_store)],
-) -> list[ConversationView]:
-    """Get authenticated customer's conversations."""
-    # Query conversations for this user, ordered by most recent first
-    result = db.execute(
+    listing_repo: Annotated[ListingRepo, Depends(get_listing_repo)],
+    finance: Annotated[Finance, Depends(get_finance)],
+) -> ConversationView:
+    """The customer's most recent conversation (frontend/lib/api.ts myConversation)."""
+    row = db.execute(
         text("""
-            SELECT conversation_id 
-            FROM conversations 
-            WHERE user_id = :user_id 
-            ORDER BY updated_at DESC
+            SELECT conversation_id
+            FROM conversations
+            WHERE user_id = :user_id
+            ORDER BY updated_at DESC, created_at DESC
+            LIMIT 1
         """),
         {"user_id": user["user_id"]}
-    ).fetchall()
-    
-    # Build ConversationView for each
-    views = []
-    for row in result:
-        messages = store.messages(row.conversation_id)
-        mode = store.get_mode(row.conversation_id)
-        views.append(ConversationView(
-            conversation_id=row.conversation_id,
-            mode=mode,
-            messages=messages
-        ))
-    
-    logger.info(f"Retrieved {len(views)} conversations for user {user['user_id']}")
-    return views
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail="No conversation yet")
+
+    conversation_id = row.conversation_id
+    return ConversationView(
+        conversation_id=conversation_id,
+        mode=store.get_mode(conversation_id),
+        messages=_with_cards(store.messages(conversation_id), _card_ids(store, conversation_id),
+                             _lead_slots(db, conversation_id), listing_repo, finance),
+    )
 
 
 @router.get(
@@ -277,6 +386,8 @@ def get_conversation(
     user: Annotated[dict, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_session)],
     store: Annotated[RealConversationStore, Depends(get_conversation_store)],
+    listing_repo: Annotated[ListingRepo, Depends(get_listing_repo)],
+    finance: Annotated[Finance, Depends(get_finance)],
     after: Annotated[str | None, Query(description="Return only messages after this message_id")] = None,
 ) -> ConversationView:
     """Get conversation by ID with ownership check."""
@@ -299,8 +410,10 @@ def get_conversation(
             detail="Access denied"
         )
     
-    # Get messages and mode
-    messages = store.messages(conversation_id, after=after)
+    # Get messages (cards rebuilt from the listing ids saved with each AI message) and mode
+    messages = _with_cards(store.messages(conversation_id, after=after),
+                           _card_ids(store, conversation_id),
+                           _lead_slots(db, conversation_id), listing_repo, finance)
     mode = store.get_mode(conversation_id)
     
     logger.info(f"User {user['user_id']} retrieved conversation {conversation_id}")
@@ -310,6 +423,26 @@ def get_conversation(
         mode=mode,
         messages=messages
     )
+
+
+def _has_consented_phone(db: Session, user_id: str) -> bool:
+    """True when the customer saved a phone and agreed to be contacted on it."""
+    try:
+        row = db.execute(
+            text("SELECT 1 FROM user_contacts WHERE user_id = :user_id "
+                 "AND contact_consent AND phone IS NOT NULL"),
+            {"user_id": user_id},
+        ).fetchone()
+    except SQLAlchemyError:
+        return False
+    return row is not None
+
+
+def _handoff_reply(db: Session, user_id: str, reply: str) -> str:
+    """The agent never sees contact details, so the API picks the handoff wording."""
+    if reply == HANDOFF_MESSAGE_ASK_CONTACT and _has_consented_phone(db, user_id):
+        return HANDOFF_MESSAGE_WITH_PHONE
+    return reply
 
 
 @router.post(
@@ -363,7 +496,8 @@ def send_message(
     mode_before = store.get_mode(conversation_id)
     if mode_before != Mode.AI_ACTIVE:
         logger.info(f"Conversation {conversation_id} mode is {mode_before.value}, AI stays silent")
-        messages = store.messages(conversation_id)
+        messages = _with_cards(store.messages(conversation_id), _card_ids(store, conversation_id),
+                               _lead_slots(db, conversation_id), listing_repo, finance)
         return ConversationView(
             conversation_id=conversation_id,
             mode=mode_before,
@@ -376,14 +510,18 @@ def send_message(
         {"conversation_id": conversation_id}
     ).fetchone()
     version_before = version_result.version
-    
+    # End this request's read transaction before the (slow) agent call: an open
+    # transaction holds a snapshot that DDL such as CREATE INDEX CONCURRENTLY (checkpoint
+    # setup) waits for, and the agent would wait for it in turn.
+    db.commit()
+
     # 5. Sanitize PII before sending to agent
     sanitized_text = sanitize_pii(request.text)
     logger.debug(f"Sanitized user message for conversation {conversation_id}")
     
     # 6. Call agent
     try:
-        agent_turn = agent.run_turn(conversation_id, sanitized_text)
+        agent_turn = _run_turn_with_timeout(agent, conversation_id, sanitized_text)
         logger.info(f"Agent completed turn for conversation {conversation_id}")
     except Exception as e:
         # Check if it's LLMRateLimitError
@@ -411,13 +549,22 @@ def send_message(
     
     # 8. Only store AI reply if mode still AI_ACTIVE and version unchanged
     if mode_after == Mode.AI_ACTIVE and version_after == version_before:
+        handed_off = getattr(agent_turn, "mode", Mode.AI_ACTIVE) == Mode.HANDOFF_PENDING
+        reply_text = (_handoff_reply(db, user["user_id"], agent_turn.reply_text)
+                      if handed_off else agent_turn.reply_text)
         store.add_message(
             conversation_id,
             "ai",
-            agent_turn.reply_text,
-            agent_turn.card_listing_ids
+            reply_text,
+            agent_turn.card_listing_ids,
+            sources=_turn_sources(agent_turn),
         )
         logger.info(f"AI response stored for conversation {conversation_id}")
+        if handed_off:
+            # The broker list and the chat read conversations.mode: without this the
+            # lead kept showing "الـ AI شغال" after "عايز أكلم حد من الفريق".
+            store.set_mode(conversation_id, Mode.HANDOFF_PENDING)
+            mode_after = Mode.HANDOFF_PENDING
     else:
         logger.warning(
             f"Broker takeover detected for conversation {conversation_id}: "
@@ -425,29 +572,16 @@ def send_message(
             f"AI response dropped."
         )
     
-    # 9. Build UnitCards for messages with card_listing_ids
+    # 9. Rebuild cards for every AI message from the listing ids saved with it
+    lead_state = getattr(agent_turn, "lead_state", None)
+    slots = lead_state.slots if isinstance(lead_state, LeadState) else _lead_slots(db, conversation_id)
+    card_ids = _card_ids(store, conversation_id)
     messages = store.messages(conversation_id)
-    messages_with_cards = []
-    
-    for msg in messages:
-        cards = []
-        # Only build cards for the last AI message (the one we just added)
-        if msg.role == "ai" and msg == messages[-1] and hasattr(agent_turn, 'card_listing_ids') and agent_turn.card_listing_ids:
-            cards = build_unit_cards(
-                agent_turn.card_listing_ids,
-                agent_turn.lead_state if hasattr(agent_turn, 'lead_state') else None,
-                listing_repo,
-                finance
-            )
-        
-        messages_with_cards.append(ChatMessage(
-            message_id=msg.message_id,
-            role=msg.role,
-            text=msg.text,
-            created_at=msg.created_at,
-            cards=cards
-        ))
-    
+    if not card_ids and messages and messages[-1].role == "ai" and agent_turn.card_listing_ids:
+        # Stores without card_listing_ids() (test doubles): the turn's cards still show.
+        card_ids = {messages[-1].message_id: list(agent_turn.card_listing_ids)}
+    messages_with_cards = _with_cards(messages, card_ids, slots, listing_repo, finance)
+
     return ConversationView(
         conversation_id=conversation_id,
         mode=mode_after,

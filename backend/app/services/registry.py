@@ -4,8 +4,10 @@ Provides factory functions that return real or fake implementations based on env
 Routers and nodes ALWAYS call get_xxx(), never import another member's module directly.
 """
 
-import os
+import threading
+from functools import lru_cache
 
+from app.core.switches import use_real
 from app.services.fakes import (
     FakeAgent,
     FakeConversationStore,
@@ -25,7 +27,7 @@ from app.services.interfaces import (
 
 
 def get_listing_repo() -> ListingRepo:
-    if os.getenv("USE_REAL_LISTINGS") == "1":
+    if use_real("USE_REAL_LISTINGS"):
         from app.db.listing_repo import RealListingRepo
 
         return RealListingRepo()
@@ -34,7 +36,7 @@ def get_listing_repo() -> ListingRepo:
 
 def get_finance() -> Finance:
     """Get finance calculator implementation."""
-    if os.getenv("USE_REAL_FINANCE") == "1":
+    if use_real("USE_REAL_FINANCE"):
         from app.finance.service import RealFinance
 
         return RealFinance()
@@ -43,7 +45,7 @@ def get_finance() -> Finance:
 
 def get_rag() -> Rag:
     """Get RAG search implementation."""
-    if os.getenv("USE_REAL_RAG") == "1":
+    if use_real("USE_REAL_RAG"):
         from app.rag.search import get_rag as get_real_rag
         return get_real_rag()
     return FakeRag()
@@ -56,9 +58,9 @@ def get_conversation_store() -> ConversationStore:
     Import get_conversation_store from app.services.conversation_store directly
     to get the real implementation with database session.
     """
-    if os.getenv("USE_REAL_CONVERSATIONS") == "1":
-        from app.services.conversation_store import RealConversationStore
+    if use_real("USE_REAL_CONVERSATIONS"):
         from app.core.db import SessionLocal
+        from app.services.conversation_store import RealConversationStore
         # For registry-based access, create a session
         # Note: Endpoints should use the dependency directly for proper session management
         db = SessionLocal()
@@ -67,20 +69,47 @@ def get_conversation_store() -> ConversationStore:
 
 
 def get_lead_store() -> LeadStore:
-    """Get lead store implementation."""
-    if os.getenv("USE_REAL_LEADS") == "1":
-        # Real implementation would be imported here
-        # from app.db.lead_store import RealLeadStore
-        # return RealLeadStore()
-        raise NotImplementedError("Real LeadStore not yet implemented")
+    """Get lead store implementation (Postgres via DATABASE_URL when real)."""
+    if use_real("USE_REAL_LEADS"):
+        from app.db.lead_store import RealLeadStore
+
+        return RealLeadStore()
     return FakeLeadStore()
+
+
+_AGENT_LOCK = threading.Lock()
+
+
+@lru_cache(maxsize=1)
+def _build_real_agent() -> Agent:
+    from app.agent.graph import RealAgent, build_checkpointer
+
+    return RealAgent(checkpointer=build_checkpointer())
+
+
+def _real_agent() -> Agent:
+    # One instance per process, built once even when two requests arrive together.
+    # Each conversation's graph state is in the checkpointer (see build_checkpointer).
+    with _AGENT_LOCK:
+        return _build_real_agent()
+
+
+_real_agent.cache_clear = _build_real_agent.cache_clear  # type: ignore[attr-defined]
+
+
+def warm_up_agent() -> None:
+    """Build the real agent at startup, before any request holds a DB transaction.
+
+    Building it inside the first chat request ran the checkpoint table setup while that
+    request's DB session had an open transaction: CREATE INDEX CONCURRENTLY waited for
+    it forever and POST /messages hung.
+    """
+    if use_real("USE_REAL_AGENT"):
+        _real_agent()
 
 
 def get_agent() -> Agent:
     """Get agent implementation."""
-    if os.getenv("USE_REAL_AGENT") == "1":
-        # Real implementation would be imported here
-        # from app.agent.graph import RealAgent
-        # return RealAgent()
-        raise NotImplementedError("Real Agent not yet implemented")
+    if use_real("USE_REAL_AGENT"):
+        return _real_agent()
     return FakeAgent()

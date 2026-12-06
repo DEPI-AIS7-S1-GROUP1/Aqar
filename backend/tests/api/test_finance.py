@@ -10,11 +10,12 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app.contracts import Listing, PaymentPlan, PlanResult
 from app.finance.schedule import build_plan, plan_from_listing
 from app.main import app
 from app.services.registry import get_finance, get_listing_repo
-from fastapi.testclient import TestClient
 
 MOCKS = Path(__file__).resolve().parents[3] / "frontend" / "mocks"
 LISTINGS = [

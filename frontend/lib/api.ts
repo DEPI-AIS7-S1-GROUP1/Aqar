@@ -19,6 +19,12 @@ import type {
 } from "./types";
 import { getToken } from "./auth";
 
+/** One row of GET /listings/meta/areas (backend AreaInfo). */
+interface AreaInfo {
+  id: string;
+  name_en: string;
+}
+
 export const USE_MOCKS =
   process.env.NEXT_PUBLIC_USE_MOCKS === "true" || !process.env.NEXT_PUBLIC_API_URL;
 
@@ -82,7 +88,9 @@ export const api = {
   login: (b: LoginRequest) => request<AuthResponse>("POST", "/auth/login", b),
   me: () => request<User>("GET", "/auth/me"),
 
-  areas: () => request<string[]>("GET", "/areas"),
+  // Backend: GET /api/v1/listings/meta/areas -> [{ id, name_en }]. Callers only need the ids.
+  areas: () =>
+    request<AreaInfo[]>("GET", "/listings/meta/areas").then((rows) => rows.map((a) => a.id)),
   listings: (q: ListingQuery) =>
     request<ListingPage>("GET", `/listings${qs({ ...q })}`),
   listing: (id: string) => request<Listing>("GET", `/listings/${encodeURIComponent(id)}`),

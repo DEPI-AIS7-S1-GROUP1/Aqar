@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
 
-from app.core.errors import ErrorResponse, register_exception_handlers
+from app.core.errors import register_exception_handlers
 
 
 class TestRequest(BaseModel):

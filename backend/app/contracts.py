@@ -7,6 +7,12 @@ from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, Field, model_validator
 
+# Bump on every change after the contracts-v1 tag (README "Contracts change rule").
+# v2.1: SourceRef + optional ChatMessage.sources (RAG source chips).
+# v2.2: optional LeadSummary.customer_name and customer_phone (broker list and detail).
+# v2.3: MatchedUnit.plan_id optional (a shown unit without a payment plan is listed too).
+CONTRACTS_VERSION = "v2.3"
+
 # ---- lead models (Manal) ----
 # S0-T3-2. Source: AqarAI-Architecture.docx, sections "LeadState", "Handoff protocol", "LeadBrief".
 # RULE: unknown = None, never 0.  (0 means the customer really said zero.)
@@ -125,7 +131,7 @@ class LeadState(BaseModel):
 
 class MatchedUnit(BaseModel):
     listing_id: str
-    plan_id: str
+    plan_id: str | None = None                  # None: the unit has no payment plan
     affordability: Literal["fit", "tight", "not_fit", "unknown"]
     liked: bool | None = None                   # None = customer gave no opinion
 
@@ -274,6 +280,12 @@ class CompareResult(BaseModel):
     items: list[UnitCard]
 
 
+class SourceRef(BaseModel):
+    """One source chip under an AI answer (contracts-v2.1)."""
+    title: str
+    url: str
+
+
 class ChatMessage(BaseModel):
     """Chat message with optional unit cards."""
     message_id: str
@@ -281,6 +293,8 @@ class ChatMessage(BaseModel):
     text: str
     created_at: datetime
     cards: list[UnitCard] = []
+    # contracts-v2.1: sources of a RAG answer. None = no chips.
+    sources: list[SourceRef] | None = None
 
 
 class ChatTurnRequest(BaseModel):
@@ -297,6 +311,9 @@ class LeadSummary(BaseModel):
     mode: Mode
     main_interest: str | None
     last_message_at: datetime
+    # contracts-v2.2. Broker views only; never sent to the LLM.
+    customer_name: str | None = None
+    customer_phone: str | None = None  # only when the customer gave contact consent
 
 
 class CountItem(BaseModel):

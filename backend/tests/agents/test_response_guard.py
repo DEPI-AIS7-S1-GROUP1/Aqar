@@ -2,8 +2,15 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+
 from app.agent.nodes import answer, respond
-from app.agent.nodes.guard import SAFE_FALLBACK, generate_guarded, validate_response
+from app.agent.nodes.guard import (
+    HANDOFF_AFTER_FALLBACKS,
+    NEUTRAL_FALLBACK,
+    SAFE_FALLBACK,
+    generate_guarded,
+    validate_response,
+)
 from app.contracts import LeadState, Listing, Slot, Slots
 from app.rag.models import RagHit
 
@@ -106,9 +113,15 @@ def test_respond_rejects_unresolved_placeholders_and_returns_fallback(monkeypatc
     state = _state()
     services = SimpleNamespace(repo=SimpleNamespace(get=lambda _id: None), finance=None)
     result = respond.respond_node({"lead_state": state}, deps=services)
-    assert result["reply_text"] == SAFE_FALLBACK
+    # First fallback in a row: a neutral line, no broker offer yet.
+    assert result["reply_text"] == NEUTRAL_FALLBACK
+    assert result["fallback_streak"] == 1
     assert result["lead_state"].failures.guard_rejections == 2
     assert result["guard_fallback"]
+    # The next one in a row offers the broker.
+    again = respond.respond_node({"lead_state": state, "fallback_streak": 1}, deps=services)
+    assert again["reply_text"] == SAFE_FALLBACK
+    assert again["fallback_streak"] == HANDOFF_AFTER_FALLBACKS
 
 
 def test_answer_uses_rag_and_includes_source_title(monkeypatch):
@@ -126,7 +139,9 @@ def test_answer_uses_rag_and_includes_source_title(monkeypatch):
     monkeypatch.setattr(answer.llm, "chat", lambda _messages: {"content": "المشروع فيه وحدات وخدمات."})
     state = _state()
     result = answer.answer_node({"lead_state": state, "user_text": "ممكن تفاصيل المشروع؟"}, deps=SimpleNamespace(rag=Rag()))
-    assert "المصدر: دليل المشروع" in result["reply_text"]
+    # contracts-v2.1: the source goes to ChatMessage.sources (chips), not into the text.
+    assert [(s.title, s.url) for s in result["sources"]] == [("دليل المشروع", "https://example.test/guide")]
+    assert "المصدر" not in result["reply_text"]
     assert result["lead_state"].failures.guard_rejections == 0
 
 

@@ -49,11 +49,6 @@ export default function Hero() {
       </div>
 
       <div className="relative z-10 max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 pt-36 sm:pt-44 pb-24 min-h-[100svh] flex flex-col">
-        <p className="fade-in inline-flex items-center gap-2 self-start rounded-full border border-paper/15 bg-ink/40 backdrop-blur px-4 py-1.5 text-xs sm:text-sm text-muted-dark" style={{ animationDelay: "0.1s" }}>
-          <span className="w-1.5 h-1.5 rounded-full bg-accent pulse-ring" />
-          مساعد مبيعات عقاري بالعامية المصرية
-        </p>
-
         <h1 className="mt-6 text-[38px] sm:text-6xl lg:text-[76px] font-[900] leading-[1.15] tracking-tight max-w-4xl">
           {LINES.map((l, i) => (
             <span key={l} className="rise-line">

@@ -151,3 +151,54 @@ def test_release_close_and_unknown_lead(engine):
             repo.transition("lead_20", CLOSE_FROM, Mode.CLOSED, "b")
         with pytest.raises(LeadNotFound):
             repo.transition("nope", TAKEOVER_FROM, Mode.HUMAN_ACTIVE, "b")
+
+
+def test_name_phone_with_consent_only_and_brief_before_handoff(engine):
+    with engine.begin() as conn:
+        conn.execute(sa.text(
+            "INSERT INTO users (user_id, email, name, password_hash, role) VALUES "
+            "('cust_yes', 'yes@example.test', 'منى', 'x', 'customer'), "
+            "('cust_no', 'no@example.test', 'Ali', 'x', 'customer')"))
+        conn.execute(sa.text(
+            "INSERT INTO user_contacts (user_id, phone, contact_consent) VALUES "
+            "('cust_yes', '01011111111', true), ('cust_no', '01022222222', false)"))
+        for conv, user in (("conv_yes", "cust_yes"), ("conv_no", "cust_no")):
+            conn.execute(sa.text(
+                "INSERT INTO conversations (conversation_id, user_id, mode, version) "
+                "VALUES (:c, :u, 'AI_ACTIVE', 0)"), {"c": conv, "u": user})
+    store = RealLeadStore(URL)
+    for conv in ("conv_yes", "conv_no"):
+        store.upsert_from_state(LeadState(conversation_id=conv, lead_id=f"lead_{conv}",
+                                          score=Score(value=50, band=Band.WARM)))
+    store.add_event("lead_conv_yes", 10, "down_payment_confirmed")
+
+    with Session(engine) as db:
+        repo = RealBrokerLeadRepo(db)
+        yes, no = repo.get_summary("lead_conv_yes"), repo.get_summary("lead_conv_no")
+        assert yes.customer_name == "منى" and yes.customer_phone == "01011111111"
+        assert no.customer_name == "Ali" and no.customer_phone is None  # no consent
+
+        assert repo.get_brief("lead_conv_yes") is None            # no handoff yet
+        brief = repo.current_brief("lead_conv_yes")
+        assert brief.trigger == "in_progress" and brief.score == 50
+        assert brief.reasons == ["down_payment_confirmed"]
+        assert repo.current_brief("nope") is None
+
+
+def test_brief_lists_every_card_saved_with_the_messages(engine):
+    """Three cards in one turn and two in a later one: the broker sees all of them once."""
+    lead_id = _make_lead(engine, 9, 30, Band.COLD)
+    with engine.begin() as conn:
+        for n, cards in enumerate((["NC-1", "NC-2", "NC-3"], None, ["NC-3", "NC-4"])):
+            conn.execute(sa.text(
+                "INSERT INTO messages (message_id, conversation_id, role, text, "
+                "card_listing_ids, created_at) VALUES (:m, 'conv_9', 'ai', 'x', :cards, "
+                "now() + make_interval(secs => :n))"),
+                {"m": f"msg_9_{n}", "cards": cards, "n": n})
+    with Session(engine) as db:
+        repo = RealBrokerLeadRepo(db)
+        brief = repo.get_brief(lead_id)
+        assert [u.listing_id for u in brief.matched_units] == ["NC-1", "NC-2", "NC-3", "NC-4"]
+        assert brief.summary_text and "4" in brief.summary_text
+        current = repo.current_brief(lead_id)
+        assert len(current.matched_units) == 4

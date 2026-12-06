@@ -1,0 +1,4 @@
+# Ruff settings for the backend. Only "src" is set: it makes "app" a first-party
+# package whether ruff runs from the repo root (CI: "ruff check backend") or from backend/.
+# Rule selection stays ruff's default.
+src = ["."]

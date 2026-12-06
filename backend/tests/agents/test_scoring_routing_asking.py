@@ -1,4 +1,5 @@
 import pytest
+
 from app.agent.nodes import ask, router
 from app.agent.nodes.score import (
     band_for_score,
@@ -13,6 +14,7 @@ from app.contracts import (
     LeadState,
     Score,
     Slot,
+    SlotPatch,
     Slots,
 )
 
@@ -225,15 +227,28 @@ def test_visit_does_not_handoff_before_two_asking_attempts():
     ) == router.ASK
 
 
-def test_match_has_priority_over_answer_when_required_slots_confirmed():
-    state = _lead_state(
+def _complete_slots_state():
+    return _lead_state(
         slots=Slots(
             areas=_slot(["new_cairo"]),
             down_payment_available_egp=_slot(1_000_000),
             monthly_capacity_egp=_slot(20_000),
         )
     )
-    assert router.route_conversation(state, Intent.INFO) == router.MATCH
+
+
+def test_question_after_slots_are_complete_goes_to_answer():
+    # e.g. "سوديك كويسة؟" after area, down payment and monthly are confirmed.
+    assert router.route_conversation(_complete_slots_state(), Intent.INFO) == router.ANSWER
+    assert router.route_conversation(_complete_slots_state(), Intent.OBJECTION) == router.ANSWER
+
+
+def test_complete_slots_still_match_for_search_and_slot_values():
+    state = _complete_slots_state()
+    assert router.route_conversation(state, Intent.SEARCH) == router.MATCH
+    graph_state = {"lead_state": state,
+                   "slot_patch": SlotPatch(intent=Intent.INFO, monthly_capacity_egp=25_000)}
+    assert router.route_conversation(graph_state) == router.MATCH
 
 
 @pytest.mark.parametrize("intent", [Intent.INFO, Intent.OBJECTION])

@@ -33,7 +33,7 @@ Local seeding only (your laptop, never on Render): `BROKER1_PASSWORD`, `BROKER2_
 ### Fri 4 Dec: `/health` only
 1. Confirm main imports (`python -c "import app.main"` from `backend/`). See gap 1.
 2. Create the Neon project (Frankfurt), enable nothing by hand: migration `0005` runs `CREATE EXTENSION IF NOT EXISTS vector`.
-3. From `backend/` on your laptop: `DATABASE_URL=<neon direct url> alembic upgrade heads`, then `alembic current` and check every head is listed. After Member 3's merge use `upgrade head`.
+3. From `backend/` on your laptop: `DATABASE_URL=<neon direct url> alembic upgrade head`, then `alembic current` and check it shows `0008 (head)`.
 4. Render: New, Blueprint, pick the repo, fill the `sync:false` variables. Wait for the build.
 5. `curl -i https://<api>/health` returns `200 {"status":"ok"}`.
 

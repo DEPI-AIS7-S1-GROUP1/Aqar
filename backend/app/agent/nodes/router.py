@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from app.contracts import Band, Intent, LeadState, Slots
+from app.agent.normalize import normalize_text
+from app.contracts import Band, Intent, LeadState, SlotPatch, Slots
 
 HANDOFF = "handoff"
 MATCH = "match"
@@ -21,6 +22,63 @@ def _intent_value(intent: Any) -> str | None:
 
 def _confirmed(value: Any) -> bool:
     return bool(value is not None and value.confirmed and value.value is not None)
+
+
+def _gives_slot_value(patch: Any) -> bool:
+    if not isinstance(patch, SlotPatch):
+        return False
+    return any(value is not None for name, value in patch if name != "intent")
+
+
+# Words that make a message a question about a place or a developer (normalized:
+# أ/إ/آ -> ا, ة -> ه). "سمعه" is سمعة, "امنه" is آمنة.
+_QUESTION_CUES = tuple(
+    normalize_text(word) or ""
+    for word in (
+        "كويس", "كويسة", "رأيك", "رايك", "مناسب", "مناسبة", "أمان", "آمنة", "امان",
+        "مدارس", "خدمات", "مواصلات", "بتسلم", "بيسلم", "سمعة", "احكيلي", "إحكيلي",
+        "عن شركة", "عن المطور",
+    )
+)
+# A question that asks for units ("عندكم شقق أرخص؟") is a search, not a place question.
+_UNIT_REQUEST = tuple(
+    normalize_text(word) or ""
+    for word in ("شقة", "شقق", "وحدة", "وحدات", "فيلا", "فلل", "وريني", "أرخص", "ارخص")
+)
+
+
+def is_place_question(text: str | None) -> bool:
+    """A question about a place or a developer, from the customer's own words.
+
+    It ends with ؟ or ?, or holds an opinion/facts cue (كويسة، رأيك، مدارس، بتسلم...),
+    and it is not a request for units.
+    """
+    cleaned = normalize_text(text or "") or ""
+    if not cleaned:
+        return False
+    asks = cleaned.rstrip(" .!").endswith(("؟", "?"))
+    has_cue = any(cue and cue in cleaned for cue in _QUESTION_CUES)
+    wants_units = any(word and word in cleaned for word in _UNIT_REQUEST) and not has_cue
+    return (asks or has_cue) and not wants_units
+
+
+def _changes_slots(state: Mapping[str, Any], patch: Any, slots: Slots) -> bool:
+    """Did this message change a slot (new area, new amount, a confirmation)?
+
+    The validate node records ``changed_slots``. Without it (direct calls), a patch
+    value counts as a change unless it equals the slot's confirmed value.
+    """
+    if "changed_slots" in state:
+        return bool(state.get("changed_slots"))
+    if not isinstance(patch, SlotPatch):
+        return False
+    for name, value in patch:
+        if name == "intent" or value is None:
+            continue
+        slot = getattr(slots, name, None)
+        if slot is None or not slot.confirmed or slot.value != value:
+            return True
+    return False
 
 
 def _asking_attempts(state: Mapping[str, Any]) -> int:
@@ -88,7 +146,21 @@ def route_conversation(
     if intent_value in {"visit", Intent.VISIT_OR_RESERVE.value} and attempts >= 2:
         return HANDOFF
 
-    # Priority 2: MATCH
+    # Priority 2: ANSWER. A question or objection that gives no slot value is answered
+    # from the guides, even after the slots are complete (e.g. "سوديك كويسة؟").
+    # A message that gives a slot value is the customer answering our question (even
+    # if extraction labelled it info), so it goes on to MATCH or ASK.
+    if intent_value in {Intent.INFO.value, Intent.OBJECTION.value} and not _gives_slot_value(patch):
+        return ANSWER
+    # A question about a place or a developer that changes no slot is answered too,
+    # whatever intent extraction gave it: "الشيخ زايد كويسة للعيلة؟" names the area
+    # already confirmed, so it must not show the same cards again. A message with a
+    # NEW area or new numbers changes a slot and keeps the slot flow below.
+    text = graph_state.get("user_text", graph_state.get("text"))
+    if is_place_question(text) and not _changes_slots(graph_state, patch, lead_state.slots):
+        return ANSWER
+
+    # Priority 3: MATCH
     slots = lead_state.slots
     if (
         _confirmed(slots.areas)
@@ -97,10 +169,6 @@ def route_conversation(
         and _confirmed(slots.monthly_capacity_egp)
     ):
         return MATCH
-
-    # Priority 3: ANSWER
-    if intent_value in {Intent.INFO.value, Intent.OBJECTION.value}:
-        return ANSWER
 
     # Priority 4: ASK
     return ASK

@@ -1,10 +1,12 @@
 pydantic
 pydantic-settings
+python-dotenv
 fastapi
 uvicorn
 pytest
 ruff
 langgraph
+langgraph-checkpoint-postgres
 openai
 numpy-financial
 alembic

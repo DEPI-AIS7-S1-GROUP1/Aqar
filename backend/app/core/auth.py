@@ -5,7 +5,7 @@ for protecting routes with authentication and role-based access control.
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import jwt
@@ -24,6 +24,8 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # Bearer token security scheme for FastAPI
 security = HTTPBearer()
+# Same scheme for public routes: no token is fine (returns None instead of 401).
+optional_security = HTTPBearer(auto_error=False)
 
 # JWT configuration
 JWT_ALGORITHM = "HS256"
@@ -68,7 +70,7 @@ def create_access_token(user_id: str, role: str) -> str:
     Returns:
         Encoded JWT token string
     """
-    expiry = datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRY_HOURS)
+    expiry = datetime.now(UTC) + timedelta(hours=JWT_EXPIRY_HOURS)
     
     payload = {
         "sub": user_id,
@@ -192,3 +194,27 @@ def require_role(required_role: str):
         return user
     
     return role_checker
+
+
+def is_broker_request(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(optional_security)],
+) -> bool:
+    """True when a public route is called with a valid broker token; never raises.
+
+    Used to show broker-only fields (e.g. ``Listing.notes``) on public routes.
+    Anonymous, customer and invalid tokens all give False.
+    """
+    if credentials is None:
+        return False
+    try:
+        payload = decode_access_token(credentials.credentials)
+    except HTTPException:
+        return False
+    return payload.get("role") == "broker"
+
+
+def public_listing(listing):
+    """The listing without internal fields (``notes``: data-team remarks, photo links)."""
+    if getattr(listing, "notes", None) is None:
+        return listing
+    return listing.model_copy(update={"notes": None})

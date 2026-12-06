@@ -168,7 +168,7 @@ export interface ConversationView {
 // ---------- Leads ----------
 export interface MatchedUnit {
   listing_id: string;
-  plan_id: string;
+  plan_id?: string | null; // contracts-v2.3: null when the unit has no payment plan
   affordability: AffordabilityStatus;
   liked?: boolean | null;
 }
@@ -203,6 +203,9 @@ export interface LeadSummary {
   mode: Mode;
   main_interest: string | null;
   last_message_at: string;
+  // contracts-v2.2: broker views only. The phone is null unless the customer consented.
+  customer_name?: string | null;
+  customer_phone?: string | null;
 }
 
 export interface CountItem {

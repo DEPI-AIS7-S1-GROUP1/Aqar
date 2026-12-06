@@ -5,9 +5,8 @@ Session lifecycle is managed through the get_session() FastAPI dependency.
 """
 
 from collections.abc import Generator
-from typing import Any
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 

@@ -5,6 +5,7 @@ This demonstrates the typical usage pattern with Depends(get_session).
 
 import sys
 from pathlib import Path
+from typing import Annotated
 
 # Add parent to path for imports when running as script
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -26,7 +27,7 @@ def health_check():
 
 
 @app.get("/db-test")
-def test_database_connection(db: Session = Depends(get_session)):
+def test_database_connection(db: Annotated[Session, Depends(get_session)]):
     """Test endpoint that uses a database session.
     
     This demonstrates:
@@ -43,7 +44,7 @@ def test_database_connection(db: Session = Depends(get_session)):
             "num": row[0],
             "message": row[1],
         }
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - demo: report any DB error to the caller
         return {
             "connected": False,
             "error": str(e),
@@ -51,7 +52,7 @@ def test_database_connection(db: Session = Depends(get_session)):
 
 
 @app.get("/db-info")
-def database_info(db: Session = Depends(get_session)):
+def database_info(db: Annotated[Session, Depends(get_session)]):
     """Get database version and connection info.
     
     Shows how the session can be used for real queries.
@@ -65,7 +66,7 @@ def database_info(db: Session = Depends(get_session)):
             "version": version[:100],  # Truncate for display
             "session_active": db.is_active,
         }
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - demo: report any DB error to the caller
         return {
             "connected": False,
             "error": str(e),

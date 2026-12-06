@@ -15,6 +15,8 @@ Privacy: no message text, brief or slot value is logged here.
 import logging
 from typing import Annotated
 
+from fastapi import APIRouter, Depends, HTTPException, status
+
 from app.contracts import (
     AnalyticsResult,
     Band,
@@ -42,7 +44,6 @@ from app.services.broker_leads import (
 )
 from app.services.interfaces import Agent, ConversationStore
 from app.services.registry import get_agent, get_conversation_store
-from fastapi import APIRouter, Depends, HTTPException, status
 
 logger = logging.getLogger(__name__)
 
@@ -80,14 +81,15 @@ def list_leads(_: Broker, leads: Leads, band: Band | None = None) -> list[LeadSu
 
 
 @router.get("/leads/{lead_id}", response_model=LeadBrief,
-            summary="The handoff brief of one lead")
+            summary="The handoff brief of one lead, or its current state before a handoff")
 def get_lead(lead_id: str, _: Broker, leads: Leads) -> LeadBrief:
     if leads.get_summary(lead_id) is None:
         raise _NOT_FOUND
-    brief = leads.get_brief(lead_id)
+    # Before a handoff the broker still needs the lead, to read it and take over:
+    # build the brief from the current lead state (trigger "in_progress").
+    brief = leads.get_brief(lead_id) or leads.current_brief(lead_id)
     if brief is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
-                            detail="No handoff brief yet for this lead")
+        raise _NOT_FOUND
     return brief
 
 
@@ -120,8 +122,14 @@ def send_message(lead_id: str, request: ChatTurnRequest, _: Broker, leads: Leads
 
 @router.post("/leads/{lead_id}/release", response_model=LeadSummary,
              summary="Give the chat back to the AI: HUMAN_ACTIVE -> AI_ACTIVE")
-def release(lead_id: str, user: Broker, leads: Leads) -> LeadSummary:
-    return _move(leads, lead_id, RELEASE_FROM, Mode.AI_ACTIVE, user["user_id"], "release")
+def release(lead_id: str, user: Broker, leads: Leads,
+            agent: Annotated[Agent, Depends(get_agent)]) -> LeadSummary:
+    summary = _move(leads, lead_id, RELEASE_FROM, Mode.AI_ACTIVE, user["user_id"], "release")
+    try:
+        agent.release_to_ai(summary.conversation_id)
+    except Exception as exc:  # noqa: BLE001  the mode change is already saved: do not undo the release
+        logger.warning("release_to_ai failed: %s", type(exc).__name__)
+    return summary
 
 
 @router.post("/leads/{lead_id}/close", response_model=LeadSummary,

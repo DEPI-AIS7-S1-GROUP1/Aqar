@@ -199,6 +199,26 @@ def test_sources_for_dedupes_and_keeps_order():
     ]
 
 
+def test_sources_for_dedupes_by_url_and_by_title():
+    """Manual test bug: one profile showed the same chip twice."""
+    hits = [
+        RagHit(text="1", doc_id="d1", source_url="https://sodic.example/about", score=0.9,
+               source_title="سوديك (SODIC)"),
+        # same page: trailing slash, section anchor, other case
+        RagHit(text="2", doc_id="d1", source_url="https://SODIC.example/about/#history",
+               score=0.8, source_title="SODIC history"),
+        # other URL, same title (extra spaces)
+        RagHit(text="3", doc_id="d2", source_url="https://sodic.example/projects", score=0.7,
+               source_title="  سوديك  (SODIC) "),
+        RagHit(text="4", doc_id="d3", source_url="https://zayed.example", score=0.6,
+               source_title="الشيخ زايد"),
+    ]
+    assert sources_for(hits) == [
+        {"title": "سوديك (SODIC)", "url": "https://sodic.example/about"},
+        {"title": "الشيخ زايد", "url": "https://zayed.example"},
+    ]
+
+
 def test_empty_min_score_env_is_allowed(monkeypatch):
     monkeypatch.setenv("RAG_MIN_SCORE", "")
     monkeypatch.delenv("USE_REAL_RAG", raising=False)

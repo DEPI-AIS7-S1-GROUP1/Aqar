@@ -140,7 +140,8 @@ def engine():
     eng = sa.create_engine(url)
     _alembic("downgrade", "base")
     _alembic("upgrade", "head")
-    _alembic("downgrade", "-1")
+    # "-1" is ambiguous below the 0007 merge revision; step back to 0001 instead.
+    _alembic("downgrade", "0001")
     _alembic("upgrade", "head")
     yield eng
     _alembic("downgrade", "base")
@@ -156,7 +157,7 @@ def _insert(conn, table: str, row: dict) -> None:
 @live
 def test_live_upgrade_and_downgrade(engine):
     """Verify tables exist after upgrade and are gone after downgrade."""
-    with engine.connect() as conn:
+    with engine.connect():
         tables = sa.inspect(engine).get_table_names()
         assert "users" in tables
         assert "user_contacts" in tables
@@ -184,7 +185,7 @@ def test_live_insert_and_query(engine):
         _insert(conn, "conversations", {
             "conversation_id": "conv_test_1",
             "user_id": "usr_test_1",
-            "mode": "search",
+            "mode": "AI_ACTIVE",
         })
         _insert(conn, "messages", {
             "message_id": "msg_test_1",
@@ -236,7 +237,7 @@ def test_live_nullable_fields(engine):
         _insert(conn, "conversations", {
             "conversation_id": "conv_test_2",
             "user_id": "usr_test_2",
-            "mode": "compare",
+            "mode": "HUMAN_ACTIVE",
         })
         _insert(conn, "messages", {
             "message_id": "msg_test_3",
@@ -299,7 +300,7 @@ def test_live_bad_rows_rejected(engine, table, bad):
                 _insert(conn, "conversations", {
                     "conversation_id": "conv_bad",
                     "user_id": "usr_test_3",
-                    "mode": bad.get("mode", "search"),
+                    "mode": bad.get("mode", "AI_ACTIVE"),
                 })
             elif table == "messages":
                 _insert(conn, "users", {
@@ -312,7 +313,7 @@ def test_live_bad_rows_rejected(engine, table, bad):
                 _insert(conn, "conversations", {
                     "conversation_id": "conv_test_3",
                     "user_id": "usr_test_4",
-                    "mode": "search",
+                    "mode": "AI_ACTIVE",
                 })
                 _insert(conn, "messages", {
                     "message_id": "msg_bad",
@@ -343,7 +344,7 @@ def test_live_cascade_delete(engine):
         _insert(conn, "conversations", {
             "conversation_id": "conv_cascade",
             "user_id": "usr_cascade",
-            "mode": "search",
+            "mode": "AI_ACTIVE",
         })
         _insert(conn, "messages", {
             "message_id": "msg_cascade",

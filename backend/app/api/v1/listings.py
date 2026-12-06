@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.agent.normalize import normalize_area
 from app.contracts import Listing, ListingPage, SearchQuery
+from app.core.auth import is_broker_request, public_listing
 from app.services.interfaces import ListingRepo
 from app.services.registry import get_listing_repo
 
@@ -27,6 +28,7 @@ CANONICAL_AREAS = [
     "new_capital",
     "mostakbal_city",
     "north_coast_ras_el_hekma",
+    "maadi",
 ]
 
 
@@ -69,6 +71,7 @@ def search_listings(
     limit: Annotated[int, Query(description="Results per page", ge=1, le=100)] = 12,
     offset: Annotated[int, Query(description="Offset for pagination", ge=0)] = 0,
     repo: Annotated[ListingRepo, Depends(get_listing_repo)] = None,
+    broker: Annotated[bool, Depends(is_broker_request)] = False,
 ) -> ListingPage:
     """Search property listings with filters and pagination."""
     # Validate price range
@@ -105,7 +108,10 @@ def search_listings(
         f"total={result.total}"
     )
 
-    return result
+    if broker:
+        return result
+    # notes are internal (data-team remarks, photo links): brokers only.
+    return result.model_copy(update={"items": [public_listing(item) for item in result.items]})
 
 
 @router.get(
@@ -125,6 +131,7 @@ def search_listings(
 def get_listing(
     listing_id: str,
     repo: Annotated[ListingRepo, Depends(get_listing_repo)] = None,
+    broker: Annotated[bool, Depends(is_broker_request)] = False,
 ) -> Listing:
     """Get a single listing by ID."""
     listing = repo.get(listing_id)
@@ -136,7 +143,8 @@ def get_listing(
         )
 
     logger.info(f"Retrieved listing: {listing_id}")
-    return listing
+    # notes are internal (data-team remarks, photo links): brokers only.
+    return listing if broker else public_listing(listing)
 
 
 @router.get(
@@ -159,6 +167,7 @@ def list_areas() -> list[AreaInfo]:
         "new_capital": "New Administrative Capital",
         "mostakbal_city": "Mostakbal City",
         "north_coast_ras_el_hekma": "North Coast – Ras El Hekma",
+        "maadi": "Maadi",
     }
 
     return [

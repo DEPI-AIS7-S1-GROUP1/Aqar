@@ -8,18 +8,16 @@ Provides:
 - Exception safety for all request types
 """
 
-import json
 import logging
 import re
 import time
 import uuid
 from collections import defaultdict
+from collections.abc import Callable
 from threading import Lock
-from typing import Callable
 
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.routing import Match
 
 logger = logging.getLogger(__name__)
 
@@ -133,29 +131,33 @@ def _generate_request_id() -> str:
     return str(uuid.uuid4())
 
 
+UNMATCHED_ROUTE = "<unmatched>"
+
+
 def _get_route_template(request: Request) -> str:
-    """Extract the route template from the request.
-    
-    Uses Starlette's route matching to get the template path.
-    Falls back to the actual path if template is unavailable.
-    
-    Args:
-        request: FastAPI Request instance
-        
-    Returns:
-        Route template (e.g., "/api/v1/listings/{id}") or actual path
+    """The route template of a request that has been routed, e.g.
+    "/api/v1/conversations/{conversation_id}/messages".
+
+    Call it AFTER ``call_next``. Recent FastAPI keeps included routers nested, so
+    ``app.routes`` no longer lists the full paths (the old lookup returned the raw
+    path with real ids, and the p95 metric never found its route). Starlette leaves
+    the matched route and its ``path_params`` in the scope; the template is the real
+    path with each parameter value put back as ``{name}``.
+
+    A request that matched no route (404) is grouped under ``<unmatched>``, so random
+    URLs cannot grow the duration store without limit.
     """
-    # Try to match route and get template
-    for route in request.app.routes:
-        match, _ = route.matches(request.scope)
-        if match == Match.FULL:
-            # Get the path pattern/template
-            if hasattr(route, "path"):
-                return route.path
-            break
-    
-    # Fallback to actual path
-    return request.url.path
+    if request.scope.get("route") is None and not request.scope.get("endpoint"):
+        return UNMATCHED_ROUTE
+    params = dict(request.scope.get("path_params") or {})
+    segments = request.url.path.split("/")
+    for name, value in params.items():
+        text = str(value)
+        for index, segment in enumerate(segments):
+            if segment == text:
+                segments[index] = "{" + name + "}"
+                break
+    return "/".join(segments)
 
 
 def _sanitize_for_logging(value: str, max_length: int = 200) -> str:

@@ -16,6 +16,9 @@ _DOWN_PAYMENT_POINTS = 10
 _MONTHLY_POINTS = 10
 _AREA_POINTS = 5
 _VISIT_POINTS = 20
+# Asking for a person is a strong buying signal. Kept after the handoff (the trigger is
+# saved on the lead) so a later turn after a broker release does not drop it.
+_HUMAN_REQUEST_POINTS = 15
 
 
 def band_for_score(value: int) -> Band:
@@ -84,6 +87,11 @@ def calculate_score(
     if _intent_value(intent) == Intent.VISIT_OR_RESERVE.value:
         points += _VISIT_POINTS
         reasons.append(f"visit or reserve request: +{_VISIT_POINTS}")
+
+    if (_intent_value(intent) == Intent.HUMAN_REQUEST.value
+            or state.handoff.trigger == Intent.HUMAN_REQUEST.value):
+        points += _HUMAN_REQUEST_POINTS
+        reasons.append(f"human request: +{_HUMAN_REQUEST_POINTS}")
 
     # 12m+ contributes no timeline points and must never be Hot. The maximum
     # possible raw sum with that timeline is 70, so cap the stored score at 69.

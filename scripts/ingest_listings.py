@@ -16,6 +16,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))  # so "import app..." works from the repo root
 
+from app.core.env import load_repo_env
+
+load_repo_env()  # repo-root .env; variables already set win
+
 from app.db.importer import import_rows, row_to_listing
 from openpyxl import load_workbook
 

@@ -1,8 +1,8 @@
 """Tests for centralized settings configuration."""
 
 import os
+
 import pytest
-from pydantic import ValidationError
 
 from app.core.config import Settings
 
@@ -155,7 +155,7 @@ def test_settings_missing_jwt_secret_warns():
     try:
         with pytest.warns(UserWarning, match="JWT_SECRET is not set"):
             settings = Settings()
-            assert settings.JWT_SECRET == ""
+        assert settings.JWT_SECRET == ""
     finally:
         if old_secret:
             os.environ["JWT_SECRET"] = old_secret

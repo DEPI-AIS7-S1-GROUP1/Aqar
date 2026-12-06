@@ -1,7 +1,6 @@
 """Tests for database session management."""
 
 import os
-from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import text

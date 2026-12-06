@@ -1,18 +1,13 @@
 """Tests for centralized API error handling."""
 
-import pytest
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
 
 from app.core.errors import (
     ErrorResponse,
     _get_request_id,
-    generic_exception_handler,
-    http_exception_handler,
     register_exception_handlers,
-    validation_exception_handler,
 )
 
 
@@ -271,7 +266,7 @@ def test_generic_exception_handler_does_not_expose_stack_trace():
         @app.get("/error")
         def error_endpoint():
             # Trigger an exception with stack trace
-            x = 1 / 0
+            return 1 / 0
         
         response = client.get("/error")
         

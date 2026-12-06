@@ -9,6 +9,7 @@ from typing import Any
 from langgraph.types import interrupt
 
 from app.agent.deps import get_deps
+from app.agent.nodes.match import _STATUS_RANK, AREA_LABELS_AR
 from app.contracts import (
     Band,
     ConfirmedSlots,
@@ -26,7 +27,16 @@ _OPEN_QUESTIONS = (
     ("timeline", "ما توقيت الشراء المتوقع؟"),
     ("purpose", "هل الوحدة للسكن أم للاستثمار؟"),
 )
-CUSTOMER_HANDOFF_MESSAGE = "هوصلك بمستشار من الفريق خلال..."
+# Built in code: full sentences with no time or number the system cannot promise.
+# The node does not know the customer's contact details (they never reach the agent),
+# so it asks for a contact method; the API swaps in HANDOFF_MESSAGE_WITH_PHONE when the
+# customer saved a phone with contact consent.
+HANDOFF_MESSAGE_WITH_PHONE = "تمام، هوصلك بمستشار من الفريق في أقرب وقت، وهيتواصل معاك على رقمك."
+HANDOFF_MESSAGE_ASK_CONTACT = (
+    "تمام، هوصلك بمستشار من الفريق في أقرب وقت. "
+    "تحب يتواصل معاك إزاي؟ اكتبلي هنا رقمك أو الطريقة اللي تناسبك، والمستشار هيشوفها."
+)
+CUSTOMER_HANDOFF_MESSAGE = HANDOFF_MESSAGE_ASK_CONTACT
 
 
 def _intent_value(state: Mapping[str, Any]) -> str | None:
@@ -55,6 +65,85 @@ def _trigger(state: Mapping[str, Any], lead_state: LeadState) -> str:
     return lead_state.handoff.trigger or "agent_handoff"
 
 
+def matched_units_for(lead_state: LeadState, shown_ids: Any) -> list[MatchedUnit]:
+    """One unit per shown listing id, in the order shown, without duplicates.
+
+    Every card counts, also a unit with no payment plan (affordability "unknown",
+    plan_id None). The bug: only units with an affordability entry were listed, so the
+    broker saw one unit when the customer was shown three.
+    """
+    units: list[MatchedUnit] = []
+    for listing_id in dict.fromkeys(i for i in shown_ids if i):
+        entries = [e for e in lead_state.affordability if e.listing_id == listing_id]
+        best = min(entries, key=lambda e: _STATUS_RANK[e.status]) if entries else None
+        feedback = next(
+            (item for item in reversed(lead_state.feedback) if item.listing_id == listing_id),
+            None,
+        )
+        liked = True if feedback and feedback.reaction == "liked" else (
+            False if feedback and feedback.reaction == "rejected" else None
+        )
+        units.append(MatchedUnit(
+            listing_id=listing_id,
+            plan_id=best.plan_id if best else None,
+            affordability=best.status if best else "unknown",
+            liked=liked,
+        ))
+    return units
+
+
+_TRIGGER_AR = {
+    "human_request": "العميل طلب يكلم حد من الفريق",
+    "hot_visit_or_reserve": "العميل طلب معاينة أو حجز",
+    "repeat_visit": "العميل طلب معاينة أكتر من مرة",
+    "sensitive_topic": "العميل سأل في موضوع محتاج موظف (خصم أو عقد)",
+    "ai_failure": "المساعد محتاج مساعدة",
+}
+_TIMELINE_AR = {"0-3m": "خلال ٣ شهور", "3-12m": "من ٣ لـ ١٢ شهر", "12m+": "بعد أكتر من سنة"}
+_PURPOSE_AR = {"live": "للسكن", "invest": "للاستثمار"}
+_FIT_AR = {"fit": "مناسبة لميزانيته", "tight": "على الحد", "not_fit": "أعلى من ميزانيته"}
+
+
+def _egp(value: float) -> str:
+    return f"{int(value):,} جنيه"
+
+
+def build_summary(confirmed: ConfirmedSlots, units: list[MatchedUnit], trigger: str,
+                  open_questions: list[str]) -> str | None:
+    """Rule-based summary for the broker (no LLM): only confirmed values and shown units.
+
+    Every number in it is a value the customer confirmed or a count of shown cards.
+    """
+    parts: list[str] = []
+    if confirmed.areas:
+        names = "، ".join(AREA_LABELS_AR.get(a, a) for a in confirmed.areas)
+        parts.append(f"بيدور على وحدة في {names}")
+    if confirmed.down_payment_available_egp is not None:
+        parts.append(f"مقدمه المتاح {_egp(confirmed.down_payment_available_egp)}")
+    if confirmed.monthly_capacity_egp is not None:
+        parts.append(f"يقدر يدفع قسط {_egp(confirmed.monthly_capacity_egp)} في الشهر")
+    if confirmed.timeline:
+        parts.append(f"ناوي يشتري {_TIMELINE_AR.get(confirmed.timeline, confirmed.timeline)}")
+    if confirmed.purpose:
+        parts.append(_PURPOSE_AR.get(confirmed.purpose, confirmed.purpose))
+    if not parts and not units and trigger not in _TRIGGER_AR:
+        return None  # nothing known yet: no summary rather than an empty one
+    sentences = ["العميل " + "، ".join(parts) + "."] if parts else []
+    if units:
+        counts: dict[str, int] = {}
+        for unit in units:
+            counts[unit.affordability] = counts.get(unit.affordability, 0) + 1
+        detail = "، ".join(f"{n} {_FIT_AR[status]}" for status, n in counts.items()
+                           if status in _FIT_AR)
+        sentences.append(f"عدد الوحدات اللي اتعرضت عليه: {len(units)}"
+                         + (f" ({detail})" if detail else "") + ".")
+    if trigger in _TRIGGER_AR:
+        sentences.append(f"سبب التحويل: {_TRIGGER_AR[trigger]}.")
+    if open_questions:
+        sentences.append(f"المعلومات اللي لسه ناقصة: {len(open_questions)}.")
+    return " ".join(sentences) or None
+
+
 def build_lead_brief(state: Mapping[str, Any]) -> LeadBrief:
     """Build a broker brief from fields already present in graph state only."""
     lead_state = state.get("lead_state")
@@ -80,31 +169,13 @@ def build_lead_brief(state: Mapping[str, Any]) -> LeadBrief:
         question for name, question in _OPEN_QUESTIONS
         if not getattr(slots, name).confirmed or getattr(slots, name).value is None
     ]
-    shown = set(state.get("card_listing_ids", []) or []) | set(lead_state.shown_listing_ids)
-    matched: list[MatchedUnit] = []
-    seen: set[tuple[str, str]] = set()
-    for entry in lead_state.affordability:
-        key = (entry.listing_id, entry.plan_id)
-        if entry.listing_id not in shown or key in seen:
-            continue
-        seen.add(key)
-        feedback = next(
-            (item for item in reversed(lead_state.feedback) if item.listing_id == entry.listing_id),
-            None,
-        )
-        liked = True if feedback and feedback.reaction == "liked" else (
-            False if feedback and feedback.reaction == "rejected" else None
-        )
-        matched.append(MatchedUnit(
-            listing_id=entry.listing_id,
-            plan_id=entry.plan_id,
-            affordability=entry.status,
-            liked=liked,
-        ))
+    shown = [*lead_state.shown_listing_ids, *(state.get("card_listing_ids", []) or [])]
+    matched = matched_units_for(lead_state, shown)
+    trigger = _trigger(state, lead_state)
 
     return LeadBrief(
         lead_id=lead_state.lead_id,
-        trigger=_trigger(state, lead_state),
+        trigger=trigger,
         band=lead_state.score.band,
         score=lead_state.score.value,
         reasons=list(lead_state.score.reasons),
@@ -112,9 +183,7 @@ def build_lead_brief(state: Mapping[str, Any]) -> LeadBrief:
         unconfirmed=unconfirmed,
         matched_units=matched,
         open_questions=missing_required,
-        # Summary is optional in the contract. Leaving it empty avoids adding any
-        # claim that cannot be tied directly to this state.
-        summary_text=None,
+        summary_text=build_summary(confirmed, matched, trigger, missing_required),
     )
 
 

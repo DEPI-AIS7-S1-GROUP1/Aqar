@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from app.core.db import engine, SessionLocal, get_session, get_engine
+from app.core.db import SessionLocal, engine
 
 
 def main():
@@ -22,8 +22,8 @@ def main():
     print(f"  URL driver: {engine.url.drivername}")
     print(f"  Pool size: {engine.pool.size()}")
     print(f"  Pool pre-ping: {engine.pool._pre_ping}")
-    print(f"  Pool timeout: 30.0s")
-    print(f"  Pool recycle: 3600s (1 hour)")
+    print("  Pool timeout: 30.0s")
+    print("  Pool recycle: 3600s (1 hour)")
     print()
     
     print("Session Factory Configuration:")

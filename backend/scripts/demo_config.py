@@ -3,14 +3,13 @@
 Run this script to see how settings load from environment variables.
 """
 
-import os
 import sys
 from pathlib import Path
 
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from app.core.config import Settings, settings, get_settings
+from app.core.config import get_settings, settings
 
 
 def main():
