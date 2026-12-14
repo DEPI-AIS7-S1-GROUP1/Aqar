@@ -27,6 +27,7 @@ _OPEN_QUESTIONS = (
     ("timeline", "ما توقيت الشراء المتوقع؟"),
     ("purpose", "هل الوحدة للسكن أم للاستثمار؟"),
 )
+_INSTALLMENT_FIELDS = ("down_payment_available_egp", "monthly_capacity_egp")
 # Built in code: full sentences with no time or number the system cannot promise.
 # The node does not know the customer's contact details (they never reach the agent),
 # so it asks for a contact method; the API swaps in HANDOFF_MESSAGE_WITH_PHONE when the
@@ -122,6 +123,8 @@ def build_summary(confirmed: ConfirmedSlots, units: list[MatchedUnit], trigger: 
         parts.append(f"مقدمه المتاح {_egp(confirmed.down_payment_available_egp)}")
     if confirmed.monthly_capacity_egp is not None:
         parts.append(f"يقدر يدفع قسط {_egp(confirmed.monthly_capacity_egp)} في الشهر")
+    if confirmed.budget_total_egp is not None:
+        parts.append(f"ميزانيته الكلية {_egp(confirmed.budget_total_egp)} (كاش)")
     if confirmed.timeline:
         parts.append(f"ناوي يشتري {_TIMELINE_AR.get(confirmed.timeline, confirmed.timeline)}")
     if confirmed.purpose:
@@ -160,14 +163,20 @@ def build_lead_brief(state: Mapping[str, Any]) -> LeadBrief:
         ),
         timeline=slots.timeline.value if slots.timeline.confirmed else None,
         purpose=slots.purpose.value if slots.purpose.confirmed else None,
+        budget_total_egp=(
+            slots.budget_total_egp.value if slots.budget_total_egp.confirmed else None
+        ),
     )
     unconfirmed = [
         name for name in Slots.model_fields
         if (slot := getattr(slots, name)).value is not None and not slot.confirmed
     ]
+    # A cash buyer (confirmed total budget) needs no down payment or installment.
+    cash = confirmed.budget_total_egp is not None
     missing_required = [
         question for name, question in _OPEN_QUESTIONS
-        if not getattr(slots, name).confirmed or getattr(slots, name).value is None
+        if (not getattr(slots, name).confirmed or getattr(slots, name).value is None)
+        and not (cash and name in _INSTALLMENT_FIELDS)
     ]
     shown = [*lead_state.shown_listing_ids, *(state.get("card_listing_ids", []) or [])]
     matched = matched_units_for(lead_state, shown)

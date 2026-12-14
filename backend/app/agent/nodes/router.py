@@ -160,13 +160,13 @@ def route_conversation(
     if is_place_question(text) and not _changes_slots(graph_state, patch, lead_state.slots):
         return ANSWER
 
-    # Priority 3: MATCH
+    # Priority 3: MATCH. Installment path: down payment + monthly installment.
+    # Cash path: a confirmed total budget (units priced within it), no installment.
     slots = lead_state.slots
-    if (
-        _confirmed(slots.areas)
-        and bool(slots.areas.value)
-        and _confirmed(slots.down_payment_available_egp)
-        and _confirmed(slots.monthly_capacity_egp)
+    installments = (_confirmed(slots.down_payment_available_egp)
+                    and _confirmed(slots.monthly_capacity_egp))
+    if _confirmed(slots.areas) and bool(slots.areas.value) and (
+        installments or _confirmed(slots.budget_total_egp)
     ):
         return MATCH
 

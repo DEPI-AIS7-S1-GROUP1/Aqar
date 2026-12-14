@@ -50,9 +50,21 @@ function asView(c: ConversationView): ConversationView {
 }
 
 function mergeMessages(prev: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const byId = new Map(incoming.map((m) => [m.message_id, m]));
+  // contracts-v2.4: only the send response carries quick_replies. If a poll added the
+  // same AI message first (without chips), take the chips from the send response.
+  let changed = false;
+  const kept = prev.map((m) => {
+    const fresh = byId.get(m.message_id);
+    if (fresh?.quick_replies?.length && !m.quick_replies?.length) {
+      changed = true;
+      return { ...m, quick_replies: fresh.quick_replies };
+    }
+    return m;
+  });
   const seen = new Set(prev.map((m) => m.message_id));
   const add = incoming.filter((m) => !seen.has(m.message_id));
-  return add.length ? [...prev, ...add] : prev;
+  return add.length || changed ? [...kept, ...add] : prev;
 }
 
 /**
@@ -73,10 +85,12 @@ function dropDelivered(pending: Pending[], incoming: ChatMessage[]): Pending[] {
 /** Quick replies that match what the assistant just asked. */
 function suggestionsFor(last: ChatMessage | undefined, mode: Mode): string[] {
   if (mode !== "AI_ACTIVE" || !last || last.role !== "ai") return [];
+  // contracts-v2.4: chips sent by the agent with its question (areas, كاش / مقدم ...).
+  if (last.quick_replies?.length) return last.quick_replies;
   const t = last.text;
   if (/أنهي منطقة|منطقة؟/.test(t)) return ["عايز شقة في التجمع", "بدور في الشيخ زايد", "العاصمة الإدارية", "شاليه في الساحل"];
-  if (/مقدم قد إيه/.test(t)) return ["معايا مقدم مليون", "مقدم 500 ألف", "مقدم 2 مليون"];
-  if (/القسط/.test(t) && /كام/.test(t)) return ["القسط ميزيدش عن 40 ألف", "قسط 25 ألف في الشهر", "قسط 70 ألف"];
+  if (/مقدم/.test(t)) return ["معايا مقدم مليون", "مقدم 500 ألف", "مقدم 2 مليون"];
+  if (/قسط/.test(t)) return ["القسط ميزيدش عن 40 ألف", "قسط 25 ألف في الشهر", "قسط 70 ألف"];
   if (/إمتى/.test(t)) return ["عايز أشتري الشهر ده", "خلال سنة", "مش مستعجل"];
   if (/للسكن ولا للاستثمار/.test(t)) return ["للسكن", "للاستثمار"];
   return ["قارن بين الوحدات", "أقدر أعاين السبت؟", "عايز أكلم حد من الفريق"];

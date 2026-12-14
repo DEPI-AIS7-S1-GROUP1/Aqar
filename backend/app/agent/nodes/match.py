@@ -10,6 +10,13 @@ from app.contracts import AffordabilityEntry, LeadState, Listing, SearchQuery, S
 
 _STATUS_RANK = {"fit": 0, "tight": 1, "unknown": 2, "not_fit": 3}
 _NOT_FIT_REPLY = "الوحدة اللي طلبتها مش مناسبة لإمكانياتك المالية الحالية."
+# No unit found: a fixed reply (no LLM call), with the area chips to try another area.
+_NO_RESULTS_REPLY = (
+    "مش لاقي دلوقتي وحدات متاحة في حدود اللي قلته. تحب نشوف منطقة تانية، "
+    "ولا أوصلك بمستشار من الفريق؟"
+)
+CASH_PLAN_ID = "cash"
+CASH_FLAG = "cash_budget"
 # Area names for the card intro. No digits on purpose ("6 أكتوبر" -> "أكتوبر"): the
 # intro is built here, without numbers, so the LLM never restates prices or IDs and
 # the number guard has nothing to reject. The cards carry every number.
@@ -129,9 +136,21 @@ def match_node(
     entries_by_key: dict[tuple[str, str], AffordabilityEntry] = {}
     status_by_listing: dict[str, str] = {}
     requested_not_fit = False
+    cash = _cash_budget(lead_state.slots)
 
     for listing in listings:
         statuses: list[str] = []
+        if cash is not None:
+            # Cash buyer: the whole price is paid at once, so a unit fits when its
+            # price is within the confirmed total budget. No plan, no installment.
+            status = "fit" if listing.price_egp <= cash else "not_fit"
+            entry = AffordabilityEntry(listing_id=listing.listing_id or "",
+                                       plan_id=CASH_PLAN_ID, status=status, flags=[CASH_FLAG])
+            entries_by_key[(entry.listing_id, entry.plan_id)] = entry
+            status_by_listing[listing.listing_id] = status
+            if listing.listing_id == requested_id and status == "not_fit":
+                requested_not_fit = True
+            continue
         for affordability in _plan_results(listing, lead_state.slots, repo, finance):
             entry = affordability.to_entry()
             entries_by_key[(entry.listing_id, entry.plan_id)] = entry
@@ -171,11 +190,32 @@ def match_node(
     result_state["lead_state"] = updated_lead_state
     result_state["card_listing_ids"] = card_ids
     result_state["affordability"] = updated_affordability
+    from app.agent import phrases
+    from app.agent.nodes.ask import low_value_note
+    from app.agent.nodes.guard import numbers_in
+
     if requested_not_fit:
-        result_state["reply_text"] = _NOT_FIT_REPLY
+        reply = _NOT_FIT_REPLY
     elif card_ids:
-        result_state["reply_text"] = card_intro(lead_state.slots, matched_area)
+        reply = card_intro(lead_state.slots, matched_area)
+    else:
+        reply = _NO_RESULTS_REPLY
+        result_state["quick_replies"] = list(phrases.QUICK_REPLIES["area"])
+    note = low_value_note({**state, "lead_state": updated_lead_state}, services)
+    reply = f"{note}\n\n{reply}" if note else reply
+    result_state["reply_text"] = reply
+    # Built in code from the customer's amount and the listings: the guard accepts it.
+    result_state["authorized_numbers"] = [*(state.get("authorized_numbers") or []),
+                                          *numbers_in(reply)]
     return result_state
+
+
+def _cash_budget(slots: Slots) -> float | None:
+    """The confirmed total budget when the customer is on the cash path, else None."""
+    budget = _confirmed(slots.budget_total_egp)
+    installments = (_confirmed(slots.down_payment_available_egp) is not None
+                    and _confirmed(slots.monthly_capacity_egp) is not None)
+    return float(budget) if budget is not None and not installments else None
 
 
 match_properties = match_node

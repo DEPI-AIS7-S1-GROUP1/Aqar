@@ -11,7 +11,9 @@ from pydantic import BaseModel, Field, model_validator
 # v2.1: SourceRef + optional ChatMessage.sources (RAG source chips).
 # v2.2: optional LeadSummary.customer_name and customer_phone (broker list and detail).
 # v2.3: MatchedUnit.plan_id optional (a shown unit without a payment plan is listed too).
-CONTRACTS_VERSION = "v2.3"
+# v2.4: Intent "explain"; optional ConfirmedSlots.budget_total_egp (cash buyer path);
+#       optional ChatMessage.quick_replies (chips under the latest AI question).
+CONTRACTS_VERSION = "v2.4"
 
 # ---- lead models (Manal) ----
 # S0-T3-2. Source: AqarAI-Architecture.docx, sections "LeadState", "Handoff protocol", "LeadBrief".
@@ -44,6 +46,7 @@ class Intent(str, Enum):
     HUMAN_REQUEST = "human_request"
     OBJECTION = "objection"
     OFF_TOPIC = "off_topic"
+    EXPLAIN = "explain"  # v2.4: "يعني إيه مقدم؟", answered with a fixed definition
 
 
 Timeline = Literal["0-3m", "3-12m", "12m+", "unknown"]
@@ -143,6 +146,8 @@ class ConfirmedSlots(BaseModel):
     monthly_capacity_egp: float | None = None
     timeline: Timeline | None = None
     purpose: Purpose | None = None
+    # v2.4: total budget the customer confirmed (cash buyer: price <= budget).
+    budget_total_egp: float | None = None
 
 
 class LeadBrief(BaseModel):
@@ -295,6 +300,9 @@ class ChatMessage(BaseModel):
     cards: list[UnitCard] = []
     # contracts-v2.1: sources of a RAG answer. None = no chips.
     sources: list[SourceRef] | None = None
+    # contracts-v2.4: quick-reply chips under the latest AI question (area names,
+    # "ميزانيتي كلها كاش" / "ده المقدم"). Not stored: only the newest reply has them.
+    quick_replies: list[str] | None = None
 
 
 class ChatTurnRequest(BaseModel):

@@ -91,6 +91,69 @@ def _synonyms() -> dict[str, str]:
     return load_synonyms()
 
 
+# Spellings that are an area only when they are the whole answer ("مستقبل" after
+# "تحب تسكن في أنهي منطقة؟"). Inside a sentence they are ordinary words:
+# "استثمار للمستقبل", "الدور الخامس", "capital gains".
+_WHOLE_ANSWER_ONLY = frozenset(
+    _SPACES.sub(" ", w) for w in (
+        "الخامس", "fifth", "oct", "capital", "zaid", "ساحل", "nac",
+    )
+)
+# Different places whose names contain one of ours: never read as our area.
+_OTHER_PLACES = re.compile("|".join(
+    re.escape(_SPACES.sub(" ", p)) for p in (
+        "حدائق اكتوبر", "زهراء المعادي", "الشيخ زايد الجديده", "زايد الجديده",
+        "التجمع الاول", "التجمع الثالث", "degla palms", "new zayed", "october gardens",
+    )
+))
+# One-letter prefixes glued to a name: "فاكتوبر", "بالتجمع", "واكتوبر", "لزايد".
+_GLUED_PREFIX = "[وبفل]?"
+
+
+@lru_cache(maxsize=1)
+def _area_pattern() -> re.Pattern[str]:
+    keys = sorted(
+        (k for k in _synonyms() if k not in _WHOLE_ANSWER_ONLY), key=len, reverse=True
+    )
+    alternatives = "|".join(re.escape(k) for k in keys)
+    return re.compile(rf"(?<![\w])(?:{_GLUED_PREFIX})(?P<name>{alternatives})(?![\w])")
+
+
+def area_spans(text: str | None) -> list[tuple[int, int, str]]:
+    """Every known area named inside a sentence: (start, end, area_id) in match-key text.
+
+    Longest spelling first, so "الشيخ زايد" is one match, not "زايد" alone. Positions
+    are in ``area_match_text(text)``, the form money parsing also reads.
+    """
+    key = _OTHER_PLACES.sub(lambda m: " " * len(m.group(0)), area_match_text(text))
+    table = _synonyms()
+    return [(m.start("name"), m.end("name"), table[m.group("name")])
+            for m in _area_pattern().finditer(key)]
+
+
+def area_match_text(text: str | None) -> str:
+    """The lowercase, separator-free form area names are searched in."""
+    return _match_key(text or "")
+
+
+def area_without_names(text: str) -> str:
+    """``text`` (already normalized and lowercased) with every area name blanked out,
+    so "6 اكتوبر" is never read as an amount of 6."""
+    return _area_pattern().sub(" ", _OTHER_PLACES.sub(" ", text))
+
+
+def find_areas(text: str | None) -> list[str]:
+    """Area ids named anywhere in ``text``, in order, without duplicates (no LLM).
+
+    A whole-message answer such as "مستقبل" also counts (``normalize_area``).
+    """
+    whole = normalize_area(text)
+    found = [area_id for _s, _e, area_id in area_spans(text)]
+    if whole is not None:
+        found.insert(0, whole)
+    return list(dict.fromkeys(found))
+
+
 def normalize_area(text: str | None) -> str | None:
     """Return the canonical area id for an area name, or ``None`` if it is not in our list.
 

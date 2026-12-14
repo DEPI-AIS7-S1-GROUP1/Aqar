@@ -6,7 +6,7 @@ export default function SiteFooter() {
       <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 py-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 text-sm">
         <div>
           <p className="text-paper text-xl font-[900]">
-            AqarAI <span className="text-accent">.</span>
+            Dar <span className="text-accent">.</span>
           </p>
           <p className="mt-1 text-xs">مشروع تخرج · DEPI · بيانات الوحدات تجريبية للعرض.</p>
         </div>
@@ -15,7 +15,7 @@ export default function SiteFooter() {
           <Link href="/chat" className="hover:text-paper">المساعد</Link>
           <Link href="/login" className="hover:text-paper">دخول الوسطاء</Link>
         </nav>
-        <p className="text-xs">&copy; 2026 AqarAI</p>
+        <p className="text-xs">&copy; 2026 دار · Dar</p>
       </div>
     </footer>
   );

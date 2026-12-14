@@ -18,7 +18,7 @@ export default function BrokerHeader() {
       <div className="max-w-6xl mx-auto h-16 flex items-center justify-between gap-4">
         <div className="flex items-center gap-6 sm:gap-10">
           <Link href="/broker" className="text-xl sm:text-2xl font-[900] tracking-tight">
-            AqarAI <span className="text-accent">.</span>
+            Dar <span className="text-accent">.</span>
           </Link>
           <nav className="flex items-center gap-5 text-sm font-bold h-16">
             {TABS.map((t) => {

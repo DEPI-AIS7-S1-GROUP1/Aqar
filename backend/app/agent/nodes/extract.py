@@ -9,8 +9,15 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.agent import phrases
 from app.agent.llm import chat
-from app.agent.normalize import load_synonyms, normalize_area, normalize_text
+from app.agent.normalize import (
+    area_without_names,
+    find_areas,
+    load_synonyms,
+    normalize_area,
+    normalize_text,
+)
 from app.contracts import Failures, Intent, LeadState, SlotPatch
 
 TOOL_NAME = "extract_slots"
@@ -123,10 +130,24 @@ _DOWN_TERMS = re.compile(
     re.IGNORECASE,
 )
 _MONTHLY_TERMS = re.compile(
-    r"قسط|اقساط|شهري|كل\s+شهر|installment|monthly|2est|shahri|shahry",
+    r"قسط|اقساط|شهري|شهر(?![وين])|installment|monthly|2est|shahri|shahry|a\s*month|per\s*month",
     re.IGNORECASE,
 )
-_BUDGET_TERMS = re.compile(r"ميزانيه|budget|اجمالي|total\s+budget|بسعر", re.IGNORECASE)
+_BUDGET_TERMS = re.compile(
+    r"ميزانيه|ميزانيتي|budget|اجمالي|total\s+budget|بسعر|حدود|كاش|cash", re.IGNORECASE
+)
+# "جنيه" after a number makes it money even with no scale word ("٥٠٠٠ جنيه").
+_CURRENCY_AFTER = re.compile(r"\s*(?:جنيه|جنية|ج\.?م|egp|le|pounds?)(?!\w)", re.IGNORECASE)
+# Numbers that count something else: rooms, years, months, metres, floors.
+_NOT_MONEY = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:غرف|غرفه|غرفتين|اوض|اوضه|سنين|سنه|سنوات|سنتين|شهور|اشهر|متر|م2|m2|"
+    r"sqm|دور|نجوم|bedrooms?|rooms?|years?|months?)(?!\w)",
+    re.IGNORECASE,
+)
+# Plain numbers smaller than this are not read as money without a scale word
+# ("5" alone is not "5 جنيه"); the agent asks again with an example instead.
+_MIN_PLAIN_AMOUNT = 100
+_MONEY_SLOTS = ("down_payment_available_egp", "monthly_capacity_egp", "budget_total_egp")
 _KNOWN_AREA_IDS = frozenset(load_synonyms().values())
 
 
@@ -188,7 +209,8 @@ def _amount_value(match: re.Match[str]) -> tuple[float, bool]:
     raise ValueError("unrecognized amount expression")
 
 
-def _financial_kind(text: str, start: int, end: int, has_unit: bool) -> str | None:
+def _financial_kind(text: str, start: int, end: int, has_unit: bool,
+                    asked_field: str | None = None) -> str | None:
     nearby_start = max(0, start - 55)
     nearby_end = min(len(text), end + 55)
     nearby = text[nearby_start:nearby_end]
@@ -204,23 +226,95 @@ def _financial_kind(text: str, start: int, end: int, has_unit: bool) -> str | No
             candidates.append((abs(center - marker_center), kind))
     if candidates:
         return min(candidates)[1]
+    # A bare amount answering a money question belongs to that question.
+    if asked_field in _MONEY_SLOTS:
+        return asked_field
     return "budget_total_egp" if has_unit else None
 
 
-def extract_financial_values(user_text: str) -> dict[str, float | None]:
-    """Parse explicit customer money expressions in Python, never with the LLM."""
-    normalized = normalize_text(user_text) or ""
-    values: dict[str, float | None] = {
-        "down_payment_available_egp": None,
-        "monthly_capacity_egp": None,
-        "budget_total_egp": None,
-    }
+def _money_text(user_text: str) -> str:
+    """Normalized text without area names ("6 اكتوبر") or counts ("3 غرف")."""
+    normalized = (normalize_text(user_text) or "").casefold()
+    return _NOT_MONEY.sub(" ", area_without_names(normalized))
+
+
+def extract_financial_values(
+    user_text: str, asked_field: str | None = None
+) -> dict[str, float | None]:
+    """Parse explicit customer money expressions in Python, never with the LLM.
+
+    ``asked_field`` is the money slot the bot just asked about: a bare amount
+    ("50000", "٥٠٠٠ جنيه") with no marker word answers it.
+    """
+    normalized = _money_text(user_text)
+    values: dict[str, float | None] = dict.fromkeys(_MONEY_SLOTS)
     for match in _AMOUNT_RE.finditer(normalized):
         amount, has_unit = _amount_value(match)
-        kind = _financial_kind(normalized, match.start(), match.end(), has_unit)
+        if not has_unit and _CURRENCY_AFTER.match(normalized, match.end()):
+            has_unit = True
+        if not has_unit and amount < _MIN_PLAIN_AMOUNT:
+            continue
+        kind = _financial_kind(normalized, match.start(), match.end(), has_unit, asked_field)
         if kind is not None:
             values[kind] = amount
     return values
+
+
+# Words that may surround a short slot answer without asking anything else.
+_FILLER = frozenset((normalize_text(w) or "").casefold() for w in (
+    "انا", "أنا", "عايز", "عايزه", "عايزة", "عاوز", "عاوزه", "محتاج", "محتاجه", "شقه", "شقة",
+    "وحده", "وحدة", "في", "ف", "فى", "ب", "حوالي", "حوالى", "تقريبا", "تقريباً", "يعني", "بس",
+    "و", "جنيه", "جنية", "الشهر", "فالشهر", "بالشهر", "شهر", "شهريا", "شهري", "كل", "مقدم",
+    "المقدم", "قسط", "القسط", "معايا", "معاي", "معانا", "اقدر", "أقدر", "ادفع", "أدفع",
+    "حدود", "خلال", "شهور", "اشهر", "سنه", "سنة", "ايوه", "أيوه", "اه", "آه", "تمام", "نعم",
+    "صح", "مظبوط", "ماشي", "لا", "ده", "دي", "دا", "كده", "المنطقه", "منطقه", "مدينه",
+    "ميزانيتي", "ميزانيه", "كلها", "كله", "كاش", "للسكن", "للاستثمار", "سكن", "استثمار",
+    "اسكن", "مليون", "مليونين", "ملايين", "الف", "ألف", "الاف", "k", "egp", "اللي", "هو", "هي",
+    "دلوقتي", "حالا", "بعد", "قريب", "ونص", "نص", "وربع", "ربع", "او", "أو", "مثلا", "تقريبي",
+    "ممكن", "ارجو", "please", "ok", "okay", "yes", "the", "in", "عندي",
+))
+_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
+def _has_only_slot_words(text: str) -> bool:
+    """Every word is a filler, an amount, or an area name: nothing else is asked."""
+    rest = area_without_names((normalize_text(text) or "").casefold())
+    rest = _AMOUNT_RE.sub(" ", rest)
+    return all(word in _FILLER for word in _WORD.findall(rest))
+
+
+def rule_patch(text: str, asked_slot: str | None = None) -> SlotPatch | None:
+    """A patch built by code alone for short slot answers, or None (use the LLM).
+
+    Used for "6 اكتوبر", "50000", "٥٠٠٠ جنيه فالشهر", "ايوه", "كاش", "خلال سنة":
+    the answer is fully read by rules, so the turn skips the extraction LLM call.
+    """
+    from app.agent.nodes.validate import ASKED_SLOT_FIELDS
+
+    asked_field = ASKED_SLOT_FIELDS.get(asked_slot or "")
+    if phrases.is_broad_area(text) and asked_slot in (None, "area") and len(text.split()) <= 6:
+        # "أي مكان", "القاهرة الكبرى": the ask node shows the area chips.
+        return SlotPatch(intent=Intent.SEARCH)
+    if not _has_only_slot_words(text):
+        return None
+    patch = code_values(text, asked_field)
+    gives_value = any(v is not None for name, v in patch if name != "intent")
+    if not (gives_value or asked_slot or phrases.is_broad_area(text)):
+        return None
+    return patch.model_copy(update={"intent": Intent.SEARCH})
+
+
+def code_values(text: str, asked_field: str | None = None) -> SlotPatch:
+    """Every slot value code can read from ``text``: areas, money, timeline, purpose."""
+    areas = find_areas(text) or None
+    timeline = phrases.rule_timeline(text)
+    purpose = phrases.rule_purpose(text)
+    return SlotPatch(
+        areas=areas,
+        timeline=timeline,
+        purpose=purpose,
+        **extract_financial_values(text, asked_field),
+    )
 
 
 def _tool_definition() -> dict[str, Any]:
@@ -284,18 +378,49 @@ def _response_patch(response: Any) -> SlotPatch:
     return patch
 
 
-def _extract_with_retry(user_text: str) -> tuple[SlotPatch, bool]:
+def _only_asks_about_place(text: str, code: SlotPatch) -> bool:
+    """"التجمع فيه مدارس كويسة؟": a question about a place, with no amount or other
+    value. The area named there is not taken as the customer's choice."""
+    from app.agent.nodes.router import is_place_question
+
+    others = any(getattr(code, name) is not None
+                 for name in (*_MONEY_SLOTS, "timeline", "purpose"))
+    return is_place_question(text) and not others
+
+
+def _merge(patch: SlotPatch, code: SlotPatch, asked_field: str | None,
+           text: str = "") -> SlotPatch:
+    """LLM patch + values code read from the text.
+
+    Money always comes from code (the model's numbers are ignored). Areas named in
+    the text win over the model's. Timeline and purpose from rules fill in only when
+    the bot just asked for them and the model gave none.
+    """
+    update: dict[str, Any] = {name: getattr(code, name) for name in _MONEY_SLOTS}
+    if code.areas and not _only_asks_about_place(text, code):
+        update["areas"] = code.areas
+    for name in ("timeline", "purpose"):
+        if getattr(patch, name) is None and asked_field == name:
+            update[name] = getattr(code, name)
+    return patch.model_copy(update=update)
+
+
+def _extract_with_retry(user_text: str, asked_slot: str | None = None) -> tuple[SlotPatch, bool]:
+    from app.agent.nodes.validate import ASKED_SLOT_FIELDS
+
+    asked_field = ASKED_SLOT_FIELDS.get(asked_slot or "")
+    code = code_values(user_text, asked_field)
+    code_found = any(value is not None for name, value in code if name != "intent")
     retry_error: str | None = None
     for attempt in range(2):
         try:
             response = chat(_messages(user_text, retry_error), tools=[_tool_definition()])
             patch = _response_patch(response)
-            # Numeric fields from the model are ignored. Python parses them from the
-            # original customer text after Arabic digit and phrase normalization.
-            financial = extract_financial_values(user_text)
-            patch = patch.model_copy(update=financial)
-            return patch, False
+            return _merge(patch, code, asked_field, user_text), False
         except Exception as error:  # noqa: BLE001
+            if code_found:
+                # Rules already read this message: no second LLM call.
+                return _merge(SlotPatch(intent=Intent.SEARCH), code, asked_field, user_text), False
             if attempt == 1:
                 return SlotPatch(), True
             retry_error = _safe_error_summary(error)
@@ -327,9 +452,16 @@ def extract_slot_patch(user_text: str) -> SlotPatch:
 def extract_node(state: Mapping[str, Any]) -> dict[str, Any]:
     """LangGraph node: add a patch while preserving all unrelated conversation state."""
     text = str(state.get("user_text", state.get("text", "")))
-    patch, failed = _extract_with_retry(text)
+    asked_slot = state.get("asked_slot")
+    asked_slot = asked_slot if isinstance(asked_slot, str) else None
+    rules = rule_patch(text, asked_slot)
+    if rules is not None:
+        patch, failed = rules, False
+    else:
+        patch, failed = _extract_with_retry(text, asked_slot)
     updated = dict(state)
     updated["slot_patch"] = patch
+    updated["extract_by"] = "rules" if rules is not None else "llm"
     if failed and isinstance(state.get("lead_state"), LeadState):
         lead_state = state["lead_state"]
         failures = lead_state.failures.model_copy(

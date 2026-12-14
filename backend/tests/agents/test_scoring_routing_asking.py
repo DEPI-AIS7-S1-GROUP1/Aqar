@@ -297,14 +297,7 @@ def test_unconfirmed_area_counts_as_missing():
     assert ask.select_missing_slot(slots) == "area"
 
 
-def test_ask_node_returns_one_question_for_one_selected_slot(monkeypatch):
-    prompts = []
-
-    def fake_chat(messages):
-        prompts.extend(messages)
-        return {"content": "إيه القسط الشهري المناسب ليك؟", "tool_calls": []}
-
-    monkeypatch.setattr(ask, "chat", fake_chat)
+def test_ask_node_returns_one_template_question_for_one_selected_slot():
     slots = Slots(
         areas=_slot(["new_cairo"]),
         down_payment_available_egp=_slot(1_000_000),
@@ -313,39 +306,24 @@ def test_ask_node_returns_one_question_for_one_selected_slot(monkeypatch):
     result = ask.ask_node({"slots": slots, "asking_attempts": 1})
 
     assert result["ask_slot"] == "monthly"
-    assert result["question"] == result["reply_text"]
+    assert result["question"] == result["reply_text"] == ask._FALLBACKS["monthly"]
     assert result["question"].count("؟") + result["question"].count("?") == 1
     assert result["asking_attempts"] == 2
-    assert "القسط الشهري المناسب" in prompts[1]["content"]
 
 
-def test_ask_node_accepts_normalized_arabic_area_question(monkeypatch):
-    monkeypatch.setattr(
-        ask, "chat", lambda _messages: {"content": "تحب تكون في أنهي منطقة؟"}
-    )
-
-    result = ask.ask_node({"slots": Slots()})
-
-    assert result["ask_slot"] == "area"
-    assert result["question"] == "تحب تكون في أنهي منطقة؟"
-
-
-def test_ask_node_falls_back_to_one_safe_question(monkeypatch):
-    monkeypatch.setattr(
-        ask, "chat", lambda _messages: {"content": "تحب مقدم 50 ألف ولا القسط كام؟"}
-    )
+def test_ask_node_area_question_comes_with_area_chips():
     result = ask.ask_node({"slots": Slots()})
 
     assert result["ask_slot"] == "area"
     assert result["question"] == ask._FALLBACKS["area"]
-    assert result["question"].count("؟") == 1
+    assert "التجمع" in result["quick_replies"] and "الشيخ زايد" in result["quick_replies"]
 
 
-def test_ask_node_does_not_call_llm_when_every_required_slot_is_confirmed(monkeypatch):
-    def fail_chat(_messages):
-        raise AssertionError("LLM should not be called when there is no missing slot")
+def test_ask_node_never_calls_an_llm():
+    assert not hasattr(ask, "chat")
 
-    monkeypatch.setattr(ask, "chat", fail_chat)
+
+def test_ask_node_asks_nothing_when_every_required_slot_is_confirmed():
     slots = Slots(
         areas=_slot(["new_cairo"]),
         down_payment_available_egp=_slot(1_000_000),

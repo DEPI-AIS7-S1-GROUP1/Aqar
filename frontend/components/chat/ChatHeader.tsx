@@ -23,10 +23,10 @@ export default function ChatHeader({ mode = "AI_ACTIVE" }: { mode?: Mode }) {
             <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
           </Link>
           <div className={`w-10 h-10 rounded-full flex items-center justify-center font-[900] ${mode === "HUMAN_ACTIVE" ? "bg-paper text-ink" : "bg-accent text-paper"}`} aria-hidden>
-            {mode === "HUMAN_ACTIVE" ? "م" : "ع"}
+            {mode === "HUMAN_ACTIVE" ? "م" : "د"}
           </div>
           <div>
-            <h1 className="text-sm sm:text-base font-bold leading-tight">{mode === "HUMAN_ACTIVE" ? "مستشار عقار" : "مساعد عقار"}</h1>
+            <h1 className="text-sm sm:text-base font-bold leading-tight">{mode === "HUMAN_ACTIVE" ? "مستشار دار" : "مساعد دار"}</h1>
             <p className="flex items-center gap-1.5 text-xs text-muted-dark mt-0.5" aria-live="polite">
               <span className={`w-2 h-2 rounded-full inline-block ${s.dot} ${mode === "HANDOFF_PENDING" ? "pulse-ring" : ""}`} />
               {s.text}

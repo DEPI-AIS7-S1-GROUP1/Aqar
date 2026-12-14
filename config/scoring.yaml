@@ -5,6 +5,9 @@ timeline:
   "12m+": 0
 down_payment_confirmed: 10
 monthly_installment_confirmed: 10
+# Cash buyer: a confirmed total budget counts as much as down payment + installment.
+# The money side counts once: max(total_budget, down_payment + monthly).
+total_budget_confirmed: 20
 area_confirmed: 5
 affordability:
   fit: 25

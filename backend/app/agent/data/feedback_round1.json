@@ -1,0 +1,107 @@
+{
+  "about": "Feedback round 1: real conversations from team testing on the live site. Each case runs in a fresh conversation. Turns with 'expect' are checked; the others set the scene. Used by tests/agents/test_feedback_round1.py (fake LLM) and scripts/eval_feedback.py (real LLM).",
+  "cases": [
+    {
+      "id": "A",
+      "title": "total budget + area in one message",
+      "turns": [
+        {
+          "say": "انا معايا حوالي 10 مليون و عايزة اسكن في اكتوبر في مكان كويس",
+          "expect": {
+            "slots": {"areas": ["october_6"], "budget_total_egp": 10000000},
+            "reply_not_contains": ["إيه المنطقة المناسبة", "أنهي منطقة"],
+            "ask": "budget_kind",
+            "chips_include": ["ميزانيتي كلها كاش", "ده المقدم"]
+          }
+        },
+        {
+          "say": "ميزانيتي كلها كاش",
+          "expect": {"confirmed": ["areas", "budget_total_egp"], "cards": true}
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "title": "budget with a too-broad area",
+      "turns": [
+        {
+          "say": "عايز شقة ف حدود ٥ مليون جنيه ف القاهره الكبري",
+          "expect": {
+            "slots": {"budget_total_egp": 5000000},
+            "unset": ["areas"],
+            "ask": "area",
+            "chips_include": ["التجمع", "الشيخ زايد", "أكتوبر"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C1",
+      "title": "bare amount after the down payment ask",
+      "turns": [
+        {"say": "6 اكتوبر"},
+        {"say": "50000", "expect": {"slots": {"down_payment_available_egp": 50000}, "new_wording": true}}
+      ]
+    },
+    {
+      "id": "C2",
+      "title": "low amount in Arabic digits",
+      "turns": [
+        {"say": "6 اكتوبر"},
+        {"say": "٥٠٠٠ جنيه", "expect": {"slots": {"down_payment_available_egp": 5000}, "new_wording": true}}
+      ]
+    },
+    {
+      "id": "C3",
+      "title": "monthly amount when the down payment was asked",
+      "turns": [
+        {"say": "6 اكتوبر"},
+        {
+          "say": "5000 جنيه فالشهر",
+          "expect": {"slots": {"monthly_capacity_egp": 5000}, "ask": "down_payment", "new_wording": true}
+        }
+      ]
+    },
+    {
+      "id": "C4",
+      "title": "installment below every unit: accepted, honest note from the data",
+      "turns": [
+        {"say": "6 اكتوبر"},
+        {"say": "مليون"},
+        {
+          "say": "٥٠٠٠ جنيه فالشهر",
+          "expect": {"slots": {"monthly_capacity_egp": 5000}, "reply_contains": ["للأمانة", "أكتوبر"], "new_wording": true}
+        }
+      ]
+    },
+    {
+      "id": "D",
+      "title": "what does it mean, right after the down payment ask",
+      "turns": [
+        {"say": "6 اكتوبر"},
+        {
+          "say": "يعني اي معناه اي",
+          "expect": {"reply_contains": ["المقدم هو"], "ask": "down_payment", "new_wording": true, "no_sources": true}
+        }
+      ]
+    },
+    {
+      "id": "E",
+      "title": "the same area twice",
+      "turns": [
+        {"say": "6 اكتوبر", "expect": {"slots": {"areas": ["october_6"]}, "ask": "down_payment"}},
+        {
+          "say": "عايزة شقة في 6 اكتوبر",
+          "expect": {"ask": "down_payment", "unset": ["down_payment_available_egp"], "new_wording": true}
+        }
+      ]
+    },
+    {
+      "id": "F",
+      "title": "off-topic",
+      "turns": [
+        {"say": "مين كسب الماتش؟", "expect": {"reply_contains": ["مساعد دار"]}}
+      ]
+    }
+  ]
+}

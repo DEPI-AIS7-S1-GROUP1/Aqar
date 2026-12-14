@@ -8,23 +8,28 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.agent import phrases
 from app.agent.normalize import load_synonyms, normalize_text
-from app.contracts import LeadState, SlotPatch, Slots
+from app.contracts import LeadState, Slot, SlotPatch, Slots
+
+# No lower limit beyond "more than zero": a low amount ("٥٠٠٠ جنيه") is accepted and
+# the agent says honestly what the listed units need (ask node), instead of dropping
+# the value and asking the same question again. Upper limits catch parsing slips.
 
 
 class _DownPaymentValue(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
-    value: float = Field(ge=50_000, le=100_000_000)
+    value: float = Field(gt=0, le=100_000_000)
 
 
 class _MonthlyCapacityValue(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
-    value: float = Field(ge=1_000, le=2_000_000)
+    value: float = Field(gt=0, le=2_000_000)
 
 
 class _BudgetValue(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
-    value: float = Field(ge=0)
+    value: float = Field(gt=0, le=10_000_000_000)
 
 
 _CONFIRM_ALL = re.compile(r"(?:كل البيانات|البيانات كلها|كل اللي قلته|اللي قلته كله).*(?:صح|مظبوط|بالظبط|تمام|correct)")
@@ -65,6 +70,7 @@ ASKED_SLOT_FIELDS = {
     "monthly": "monthly_capacity_egp",
     "timeline": "timeline",
     "purpose": "purpose",
+    "budget_kind": "budget_total_egp",
 }
 _BUDGET_WORDS = re.compile(r"ميزانيه|budget|اجمالي|بسعر|السعر الكلي")
 
@@ -101,6 +107,15 @@ def stated_fields(text: str, patch: SlotPatch, asked_field: str | None = None) -
     if patch.areas and all(_area_named(area, normalized) for area in patch.areas):
         stated.add("areas")
     stated.update(name for name in _MONEY_FIELDS if getattr(patch, name) is not None)
+    # "معايا ١٠ مليون" may be the whole budget or the down payment: keep it
+    # unconfirmed and ask once (ask node, slot "budget_kind"). "في حدود ٥ مليون"
+    # or "ميزانيتي ..." is clearly a total budget.
+    if (
+        patch.budget_total_egp is not None
+        and asked_field != "budget_total_egp"
+        and not phrases.total_budget_is_clear(text)
+    ):
+        stated.discard("budget_total_egp")
     for name, marker in _STATED_MARKERS.items():
         if getattr(patch, name) is not None and (marker.search(normalized) or asked_field == name):
             stated.add(name)
@@ -200,6 +215,28 @@ def apply_patch_to_slots(
     return updated
 
 
+def resolve_budget_kind(text: str, slots: Slots, patch: SlotPatch) -> Slots:
+    """Apply the answer to "الـ١٠ مليون دول ميزانيتك كلها كاش، ولا ده المقدم؟".
+
+    "ده المقدم" moves the amount to the down payment; anything else ("كاش",
+    "ميزانيتي كلها", or an unclear reply) keeps it as the total budget, confirmed,
+    so the question is asked once and never loops.
+    """
+    budget = slots.budget_total_egp
+    if budget.value is None:
+        return slots
+    updated = slots.model_copy(deep=True)
+    if phrases.budget_kind_answer(text) == "down":
+        down = patch.down_payment_available_egp
+        updated.down_payment_available_egp = Slot(
+            value=down if down is not None else budget.value, confirmed=True
+        )
+        updated.budget_total_egp = Slot()
+    else:
+        updated.budget_total_egp = budget.model_copy(update={"confirmed": True})
+    return updated
+
+
 def validate_node(state: Mapping[str, Any]) -> dict[str, Any]:
     """LangGraph node: validate the patch and safely update LeadState slots."""
     updated = dict(state)
@@ -217,6 +254,8 @@ def validate_node(state: Mapping[str, Any]) -> dict[str, Any]:
         )
         confirmed_fields |= _affirms_asked_slot(text, slots, asked_field)
         slots = _confirm_fields(slots, confirmed_fields)
+        if state.get("asked_slot") == "budget_kind":
+            slots = resolve_budget_kind(text, slots, patch)
         updated["lead_state"] = lead_state.model_copy(update={"slots": slots})
         # Which slots this message changed (value or confirmation). The router uses it
         # to tell a question about a place ("الشيخ زايد كويسة؟") from a new area.

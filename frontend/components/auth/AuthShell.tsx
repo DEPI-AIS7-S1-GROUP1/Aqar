@@ -24,7 +24,7 @@ export default function AuthShell({
       {/* form side (right in RTL) */}
       <div className="relative flex flex-col px-5 sm:px-10 lg:px-16 py-8">
         <Link href="/" className="text-2xl font-[900] tracking-tight self-start hover:-translate-y-[2px] transition-transform">
-          AqarAI <span className="text-accent">.</span>
+          Dar <span className="text-accent">.</span>
         </Link>
         <div className="flex-1 flex items-center">
           <div className="w-full max-w-md mx-auto py-10">
