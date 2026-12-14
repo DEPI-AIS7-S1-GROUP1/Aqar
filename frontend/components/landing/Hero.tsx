@@ -45,7 +45,7 @@ export default function Hero() {
         aria-hidden
         className="pointer-events-none absolute top-16 right-[-4%] text-[160px] sm:text-[280px] lg:text-[420px] font-[900] text-paper/[0.05] leading-none"
       >
-        عقار
+        دار
       </div>
 
       <div className="relative z-10 max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 pt-36 sm:pt-44 pb-24 min-h-[100svh] flex flex-col">

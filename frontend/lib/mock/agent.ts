@@ -8,7 +8,7 @@ import { buildPlan, checkAffordability } from "./finance";
 import { answerFromGuides } from "./knowledge";
 
 export const GREETING =
-  "أهلاً بيك في عقار! أنا مساعدك العقاري. هسألك كام سؤال بسيط عشان أرشحلك وحدات تقدر عليها فعلاً. بتدور على وحدة في أنهي منطقة؟";
+  "أهلاً! أنا مساعد دار. هسألك كام سؤال بسيط عشان أرشحلك وحدات تقدر عليها فعلاً. بتدور على وحدة في أنهي منطقة؟";
 
 export const HANDOFF_TEXT = "هوصلك بمستشار من الفريق خلال دقايق.";
 

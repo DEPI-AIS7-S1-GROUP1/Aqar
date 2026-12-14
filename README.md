@@ -101,12 +101,14 @@ See `.env.example`, `backend/.env.example` and `frontend/.env.example`.
 | `REDIS_URL` | Redis URL for the search cache. Optional: without Redis the cache is skipped. |
 | `JWT_SECRET` | Key that signs login tokens. Required in production; a warning is logged when empty. |
 | `CORS_ORIGINS` | Comma-separated origins allowed to call the API, e.g. the Vercel URL. |
-| `LLM_PROVIDER` | `gemini` or `groq`. |
+| `LLM_PROVIDER` | `gemini` (default when empty), `openai` or `groq`. |
 | `GEMINI_API_KEY` | Gemini key (chat and embeddings). |
 | `GEMINI_MODEL` | Optional chat model override. Default `gemini-3.5-flash`. |
 | `GEMINI_EMBED_MODEL` | Embedding model for RAG. Default `gemini-embedding-001`. |
 | `GROQ_API_KEY` | Groq key, when `LLM_PROVIDER=groq`. |
 | `GROQ_MODEL` | Optional Groq model override. Default `llama-3.3-70b-versatile`. |
+| `OPENAI_API_KEY` | OpenAI key, when `LLM_PROVIDER=openai`. |
+| `OPENAI_MODEL` | Optional OpenAI model override. Default `gpt-4.1-mini`. Compare providers with `python scripts/eval_feedback.py`. |
 | `RAG_MIN_SCORE` | Drop RAG hits below this similarity (0–1). Empty = keep all. |
 | `RAG_DOCS_DIR` | Folder of guides. Default `data/docs`. |
 | `RAG_EMBEDDER` | `gemini` (default when a key is set) or `hash` (offline, for tests). |
@@ -182,7 +184,7 @@ cd frontend && npm run lint && npm run build
 
 Any change to `backend/app/contracts.py` after the `contracts-v1` tag needs approval from Manal
 and one more member, and the version must be bumped (v1.1, v1.2, ...). The current version is
-`CONTRACTS_VERSION` at the top of `contracts.py` (now `v2.1`: source chips on chat messages).
+`CONTRACTS_VERSION` at the top of `contracts.py` (now `v2.4`: `explain` intent, `ConfirmedSlots.budget_total_egp`, `ChatMessage.quick_replies`).
 
 ## Deploy
 

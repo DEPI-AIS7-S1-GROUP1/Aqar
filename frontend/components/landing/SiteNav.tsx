@@ -26,7 +26,7 @@ export default function SiteNav() {
     >
       <nav className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 flex items-center justify-between gap-4 text-paper">
         <Link href="/" className="text-2xl font-[900] tracking-tight hover:-translate-y-[2px] transition-transform">
-          AqarAI <span className="text-accent">.</span>
+          Dar <span className="text-accent">.</span>
         </Link>
 
         <div className="hidden md:flex items-center gap-8 text-sm font-bold text-muted-dark">

@@ -45,7 +45,7 @@ export default function SignupPage() {
 
   return (
     <AuthShell
-      title="أهلاً بيك في عقار"
+      title="أهلاً بيك في دار"
       subtitle="حساب واحد، والمساعد يبدأ معاك على طول. بعد التسجيل هتدخل الشات مباشرة."
       caption="من الأهرامات للبرج الأيقوني، دوّر على اللي يناسبك."
       scene={

@@ -82,6 +82,10 @@ def test_llm_numeric_values_are_overridden_by_python_parser(monkeypatch):
         ("down_payment_available_egp", 100_000_000),
         ("monthly_capacity_egp", 1_000),
         ("monthly_capacity_egp", 2_000_000),
+        # Low amounts are accepted (feedback round 1): the agent says honestly what
+        # the listed units need instead of dropping the value and asking again.
+        ("down_payment_available_egp", 5_000),
+        ("monthly_capacity_egp", 500),
     ],
 )
 def test_financial_validation_accepts_range_boundaries(field, value):
@@ -91,9 +95,10 @@ def test_financial_validation_accepts_range_boundaries(field, value):
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("down_payment_available_egp", 49_999),
+        ("down_payment_available_egp", 0),
+        ("down_payment_available_egp", -5_000),
         ("down_payment_available_egp", 100_000_001),
-        ("monthly_capacity_egp", 999),
+        ("monthly_capacity_egp", 0),
         ("monthly_capacity_egp", 2_000_001),
         ("monthly_capacity_egp", float("inf")),
         ("budget_total_egp", float("nan")),
@@ -127,10 +132,10 @@ def test_new_values_are_unconfirmed_and_missing_values_stay_none():
 def test_validate_node_preserves_state_and_clears_out_of_range_slots():
     lead_state = LeadState(conversation_id="conversation-test", lead_id="lead-test")
     original = {
-        "user_text": "مقدم 40 ألف",
+        "user_text": "مقدم 200 مليون",
         "lead_state": lead_state,
         "reply_text": "keep this",
-        "slot_patch": SlotPatch(down_payment_available_egp=40_000),
+        "slot_patch": SlotPatch(down_payment_available_egp=200_000_000),
     }
 
     result = validate_node(original)

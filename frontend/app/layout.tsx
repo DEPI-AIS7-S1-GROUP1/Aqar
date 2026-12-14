@@ -8,9 +8,20 @@ const notoKufiArabic = Noto_Kufi_Arabic({
   display: "swap",
 });
 
+const DESCRIPTION = "يفهم العميل. يتأكد إنه يقدر يدفع. يسلّمه للوسيط جاهز.";
+
 export const metadata: Metadata = {
-  title: "AqarAI | عقار",
-  description: "يفهم العميل. يتأكد إنه يقدر يدفع. يسلّمه للوسيط جاهز.",
+  title: "دار | Dar",
+  description: DESCRIPTION,
+  applicationName: "دار",
+  openGraph: {
+    title: "دار | Dar",
+    description: DESCRIPTION,
+    siteName: "دار",
+    locale: "ar_EG",
+    type: "website",
+  },
+  twitter: { card: "summary", title: "دار | Dar", description: DESCRIPTION },
 };
 
 export default function RootLayout({

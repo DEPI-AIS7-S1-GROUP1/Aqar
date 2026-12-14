@@ -1,4 +1,4 @@
-// Mirrors backend/app/contracts.py (contracts-v2). Optional = null when unknown, never 0.
+// Mirrors backend/app/contracts.py (contracts-v2.4). Optional = null when unknown, never 0.
 
 export type Mode = "AI_ACTIVE" | "HANDOFF_PENDING" | "HUMAN_ACTIVE" | "CLOSED";
 export type Band = "cold" | "warm" | "hot";
@@ -12,7 +12,8 @@ export type Intent =
   | "visit_or_reserve"
   | "human_request"
   | "objection"
-  | "off_topic";
+  | "off_topic"
+  | "explain"; // contracts-v2.4: "يعني إيه مقدم؟", answered with a fixed definition
 
 export type Timeline = "0-3m" | "3-12m" | "12m+" | "unknown";
 export type Purpose = "live" | "invest";
@@ -157,6 +158,8 @@ export interface ChatMessage {
   cards: UnitCard[];
   /** Optional (contracts-v2 addition): sources of a RAG answer. Absent or null = no chips. */
   sources?: SourceRef[] | null;
+  /** contracts-v2.4: quick-reply chips under the newest AI question. Absent or null = none. */
+  quick_replies?: string[] | null;
 }
 
 export interface ConversationView {
@@ -179,6 +182,7 @@ export interface ConfirmedSlots {
   monthly_capacity_egp?: number | null;
   timeline?: Timeline | null;
   purpose?: Purpose | null;
+  budget_total_egp?: number | null; // contracts-v2.4: confirmed total (cash) budget
 }
 
 export interface LeadBrief {

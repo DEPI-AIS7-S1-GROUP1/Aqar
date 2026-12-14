@@ -1,4 +1,8 @@
-"""LLM wrapper for Gemini and Groq using OpenAI-compatible endpoints.
+"""LLM wrapper for Gemini, OpenAI and Groq, all through the OpenAI-compatible client.
+
+LLM_PROVIDER picks the provider: gemini (the default when it is empty), openai or groq.
+Each provider reads its own key and model: GEMINI_API_KEY / GEMINI_MODEL,
+OPENAI_API_KEY / OPENAI_MODEL (optional OPENAI_BASE_URL), GROQ_API_KEY / GROQ_MODEL.
 
 Return shape of chat():
 {
@@ -14,6 +18,10 @@ import json
 import logging
 import os
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import lru_cache
 from typing import Any
 
 import openai
@@ -27,6 +35,27 @@ GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 # gemini-2.0-flash was shut down on 1 June 2026. GEMINI_MODEL overrides this default.
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
 DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+# Used when OPENAI_MODEL is empty. Set OPENAI_MODEL to the model you want to compare.
+DEFAULT_OPENAI_MODEL = "gpt-4.1-mini"
+PROVIDERS = ("gemini", "openai", "groq")
+
+
+class _CallCounter:
+    count = 0
+
+
+_CALLS: ContextVar[_CallCounter | None] = ContextVar("llm_call_counter", default=None)
+
+
+@contextmanager
+def count_calls() -> Iterator[_CallCounter]:
+    """Count chat() calls made inside the block (the per-turn timing log uses it)."""
+    counter = _CallCounter()
+    token = _CALLS.set(counter)
+    try:
+        yield counter
+    finally:
+        _CALLS.reset(token)
 
 
 class LLMError(Exception):
@@ -37,32 +66,43 @@ class LLMRateLimitError(LLMError):
     """Raised immediately when the provider returns HTTP 429 rate limit."""
 
 
-def _get_provider_config() -> tuple[str, str, str, str]:
+def _get_provider_config() -> tuple[str, str, str | None, str]:
     """Retrieve and validate provider configuration from environment variables.
 
     Returns:
-        tuple of (provider, api_key, base_url, model)
+        tuple of (provider, api_key, base_url, model). base_url None = OpenAI's own.
     """
-    provider = os.getenv("LLM_PROVIDER")
-    if provider not in ("gemini", "groq"):
+    provider = (os.getenv("LLM_PROVIDER") or "gemini").strip().lower()
+    if provider not in PROVIDERS:
         raise LLMError(
-            f"Unsupported or missing LLM_PROVIDER: {provider!r}. Must be 'gemini' or 'groq'."
+            f"Unsupported LLM_PROVIDER: {provider!r}. Must be one of {', '.join(PROVIDERS)}."
         )
 
     if provider == "gemini":
         api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
             raise LLMError("GEMINI_API_KEY environment variable is not set.")
-        base_url = GEMINI_BASE_URL
-        model = os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
-    else:
-        api_key = os.getenv("GROQ_API_KEY")
+        return provider, api_key, GEMINI_BASE_URL, os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
+    if provider == "openai":
+        api_key = os.getenv("OPENAI_API_KEY")
         if not api_key:
-            raise LLMError("GROQ_API_KEY environment variable is not set.")
-        base_url = GROQ_BASE_URL
-        model = os.getenv("GROQ_MODEL") or DEFAULT_GROQ_MODEL
+            raise LLMError("OPENAI_API_KEY environment variable is not set.")
+        base_url = os.getenv("OPENAI_BASE_URL") or None
+        return provider, api_key, base_url, os.getenv("OPENAI_MODEL") or DEFAULT_OPENAI_MODEL
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise LLMError("GROQ_API_KEY environment variable is not set.")
+    return provider, api_key, GROQ_BASE_URL, os.getenv("GROQ_MODEL") or DEFAULT_GROQ_MODEL
 
-    return provider, api_key, base_url, model
+
+@lru_cache(maxsize=4)
+def _client(api_key: str, base_url: str | None) -> OpenAI:
+    """One client per provider: reuses its HTTP connection pool across turns."""
+    return OpenAI(api_key=api_key, base_url=base_url, timeout=20.0, max_retries=0)
+
+
+def _complete(client: OpenAI, kwargs: dict[str, Any]) -> Any:
+    return client.chat.completions.create(**kwargs)
 
 
 def chat(
@@ -81,13 +121,10 @@ def chat(
         Dict conforming to the documented return shape.
     """
     provider, api_key, base_url, model = _get_provider_config()
-
-    client = OpenAI(
-        api_key=api_key,
-        base_url=base_url,
-        timeout=20.0,
-        max_retries=0,
-    )
+    counter = _CALLS.get()
+    if counter is not None:
+        counter.count += 1
+    client = _client(api_key, base_url)
 
     kwargs: dict[str, Any] = {
         "model": model,
@@ -107,7 +144,7 @@ def chat(
     for attempt in range(max_attempts):
         attempt_start = time.perf_counter()
         try:
-            response = client.chat.completions.create(**kwargs)
+            response = _complete(client, kwargs)
             duration_s = round(time.perf_counter() - start_time, 4)
             logger.info(
                 "provider=%s model=%s duration_s=%.3f status=success",

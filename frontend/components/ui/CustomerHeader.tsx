@@ -22,7 +22,7 @@ export default function CustomerHeader() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         <div className="flex items-center gap-6">
           <Link href="/" className="text-xl font-[900] tracking-tight">
-            AqarAI <span className="text-accent">.</span>
+            Dar <span className="text-accent">.</span>
           </Link>
           <nav className="hidden sm:flex items-center gap-1 text-sm font-bold">
             {(isBroker ? [{ href: "/broker", label: "لوحة الوسيط" }, LINKS[2]] : authed ? LINKS : [LINKS[2]]).map((l) => {

@@ -71,8 +71,8 @@ export default function ZoomStory() {
           <div className="w-full max-w-5xl grid md:grid-cols-2 gap-8 items-center">
             <div className="relative mx-auto w-[300px] sm:w-[330px] rounded-[38px] border-[10px] border-[#1d212b] bg-sand shadow-2xl overflow-hidden">
               <div className="bg-ink text-paper px-4 py-3 flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-accent flex items-center justify-center font-bold text-sm">ع</div>
-                <div className="text-xs font-bold">مساعد عقار</div>
+                <div className="w-8 h-8 rounded-full bg-accent flex items-center justify-center font-bold text-sm">د</div>
+                <div className="text-xs font-bold">مساعد دار</div>
               </div>
               <div className="p-3 flex flex-col gap-2 text-[12px] leading-relaxed">
                 <div className="self-start bg-white rounded-2xl px-3 py-2 text-ink border border-line/40">

@@ -14,6 +14,9 @@ _TIMELINE_POINTS = {"0-3m": 30, "3-12m": 15, "12m+": 0}
 _AFFORDABILITY_POINTS = {"fit": 25, "tight": 10, "not_fit": -20, "unknown": 0}
 _DOWN_PAYMENT_POINTS = 10
 _MONTHLY_POINTS = 10
+# A confirmed total (cash) budget is worth the same as down payment + installment:
+# the money side counts once, whichever path the customer took.
+_BUDGET_POINTS = _DOWN_PAYMENT_POINTS + _MONTHLY_POINTS
 _AREA_POINTS = 5
 _VISIT_POINTS = 20
 # Asking for a person is a strong buying signal. Kept after the handoff (the trigger is
@@ -64,14 +67,22 @@ def calculate_score(
         reasons.append(f"timeline {timeline.value}: {contribution:+d}")
 
     down_payment = state.slots.down_payment_available_egp
-    if down_payment.confirmed and down_payment.value is not None:
-        points += _DOWN_PAYMENT_POINTS
-        reasons.append(f"confirmed down payment: +{_DOWN_PAYMENT_POINTS}")
-
     monthly = state.slots.monthly_capacity_egp
+    budget = state.slots.budget_total_egp
+    installment_points = 0
+    installment_reasons: list[str] = []
+    if down_payment.confirmed and down_payment.value is not None:
+        installment_points += _DOWN_PAYMENT_POINTS
+        installment_reasons.append(f"confirmed down payment: +{_DOWN_PAYMENT_POINTS}")
     if monthly.confirmed and monthly.value is not None:
-        points += _MONTHLY_POINTS
-        reasons.append(f"confirmed monthly capacity: +{_MONTHLY_POINTS}")
+        installment_points += _MONTHLY_POINTS
+        installment_reasons.append(f"confirmed monthly capacity: +{_MONTHLY_POINTS}")
+    if budget.confirmed and budget.value is not None and installment_points < _BUDGET_POINTS:
+        points += _BUDGET_POINTS
+        reasons.append(f"confirmed total budget: +{_BUDGET_POINTS}")
+    else:
+        points += installment_points
+        reasons.extend(installment_reasons)
 
     area = state.slots.areas
     if area.confirmed and area.value:

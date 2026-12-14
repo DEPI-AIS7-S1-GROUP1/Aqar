@@ -182,3 +182,24 @@ class FakeAgent:
 
     def release_to_ai(self, conversation_id: str) -> None:
         """Nothing to reset: the fake keeps no per-conversation mode."""
+
+
+class FakeListingRepoWithPlans(FakeListingRepo):
+    """The mock listings with one developer plan each, built from the listing's own
+    plan fields (down payment %, years, frequency). Used with RealFinance where a test
+    or the feedback eval needs real down payments and installments."""
+
+    def plans_for(self, listing_id: str) -> list[PaymentPlan]:
+        listing = self.get(listing_id)
+        if listing is None or listing.down_payment_pct is None or not listing.years:
+            return []
+        return [PaymentPlan(
+            plan_id=f"plan-{listing_id}",
+            down_payment_pct=listing.down_payment_pct,
+            down_payment_source="pct",
+            years=listing.years,
+            frequency=listing.frequency or "monthly",
+            delivery_payment_pct=listing.delivery_payment_pct or 0,
+            delivery_month=24,
+            maintenance_pct=listing.maintenance_pct,
+        )]

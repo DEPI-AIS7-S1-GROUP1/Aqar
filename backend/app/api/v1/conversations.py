@@ -262,6 +262,14 @@ def _turn_sources(agent_turn) -> list[SourceRef] | None:
     return [s if isinstance(s, SourceRef) else SourceRef.model_validate(s) for s in sources]
 
 
+def _turn_quick_replies(agent_turn) -> list[str] | None:
+    """The turn's quick-reply chips, or None. Agents built before contracts-v2.4 have none."""
+    chips = getattr(agent_turn, "quick_replies", None)
+    if not isinstance(chips, list) or not chips:
+        return None
+    return [str(chip) for chip in chips if str(chip).strip()] or None
+
+
 # ---- API Endpoints ----
 
 @router.post(
@@ -300,7 +308,7 @@ def create_conversation(
                                 messages=store.messages(conversation_id))
 
     # 2. Add AI greeting
-    greeting = "أهلاً! أنا مساعد AqarAI. ممكن أساعدك تلاقي وحدة سكنية مناسبة ليك؟"
+    greeting = "أهلاً! أنا مساعد دار. ممكن أساعدك تلاقي وحدة سكنية مناسبة ليك؟"
     store.add_message(
         conversation_id=conversation_id,
         role="ai",
@@ -548,7 +556,8 @@ def send_message(
     version_after = result_after.version
     
     # 8. Only store AI reply if mode still AI_ACTIVE and version unchanged
-    if mode_after == Mode.AI_ACTIVE and version_after == version_before:
+    stored_reply = mode_after == Mode.AI_ACTIVE and version_after == version_before
+    if stored_reply:
         handed_off = getattr(agent_turn, "mode", Mode.AI_ACTIVE) == Mode.HANDOFF_PENDING
         reply_text = (_handoff_reply(db, user["user_id"], agent_turn.reply_text)
                       if handed_off else agent_turn.reply_text)
@@ -581,6 +590,11 @@ def send_message(
         # Stores without card_listing_ids() (test doubles): the turn's cards still show.
         card_ids = {messages[-1].message_id: list(agent_turn.card_listing_ids)}
     messages_with_cards = _with_cards(messages, card_ids, slots, listing_repo, finance)
+    chips = _turn_quick_replies(agent_turn)
+    if chips and stored_reply and messages_with_cards and messages_with_cards[-1].role == "ai":
+        # contracts-v2.4: chips belong to the newest AI reply only (not stored).
+        messages_with_cards[-1] = messages_with_cards[-1].model_copy(
+            update={"quick_replies": chips})
 
     return ConversationView(
         conversation_id=conversation_id,

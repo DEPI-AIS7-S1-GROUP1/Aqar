@@ -30,6 +30,11 @@ services:
         value: gemini-3.1-flash-lite
       - key: GROQ_API_KEY
         sync: false
+      # Second provider (LLM_PROVIDER=openai). Gemini stays the default above.
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        sync: false
       # Switches: "1", "true" or "yes" (any case) = real (app/core/switches.py). All real for the live demo.
       - key: USE_REAL_LISTINGS
         value: "1"

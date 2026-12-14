@@ -25,7 +25,18 @@
         "el tagamoa",
         "tagamoa el khames",
         "el tagamoa el khames",
-        "tagamo3 el khames"
+        "tagamo3 el khames",
+        "القاهرة الجديده",
+        "التجمع الخامس الجديد",
+        "تجمع 5",
+        "new cairo city",
+        "el tagamo3",
+        "el tagamoa el 5ames",
+        "tagamo3 5",
+        "tagamoa 5",
+        "el tagamo3 el 5ames",
+        "5th settlement new cairo",
+        "fifth"
       ]
     },
     {
@@ -42,7 +53,15 @@
         "shiekh zayed",
         "shaikh zayed",
         "el shaikh zayed",
-        "zayed"
+        "zayed",
+        "شيخ زايد",
+        "مدينه زايد",
+        "el sheikh zayed city",
+        "zayed city",
+        "el shei5 zayed",
+        "shei5 zayed",
+        "sheikh zaid",
+        "zaid"
       ]
     },
     {
@@ -60,7 +79,22 @@
         "6th of october",
         "sixth of october",
         "october",
-        "6 october city"
+        "6 october city",
+        "اكتوبر",
+        "6 اكتوبر",
+        "٦ أكتوبر",
+        "سته اكتوبر",
+        "6اكتوبر",
+        "السادس من اكتوبر",
+        "مدينة السادس من أكتوبر",
+        "6 of october",
+        "6october",
+        "october 6",
+        "oct",
+        "6 oct",
+        "6th oct",
+        "october city",
+        "sitta october"
       ]
     },
     {
@@ -76,7 +110,15 @@
         "the new capital",
         "new administrative capital",
         "administrative capital",
-        "nac"
+        "nac",
+        "العاصمه الاداريه",
+        "الإدارية الجديدة",
+        "capital",
+        "el 3asma",
+        "3asma",
+        "el 3asema",
+        "el asema el edareya",
+        "new capital city"
       ]
     },
     {
@@ -89,7 +131,12 @@
         "مدينة المستقبل",
         "mostakbal city",
         "mostakbal",
-        "future city"
+        "future city",
+        "مدينه المستقبل سيتي",
+        "mostaqbal city",
+        "mostaqbal",
+        "al mostakbal",
+        "el mostakbal"
       ]
     },
     {
@@ -108,21 +155,47 @@
         "ras al hikma",
         "north coast",
         "sahel",
-        "el sahel"
+        "el sahel",
+        "راس الحكمه",
+        "الساحل الشمالى",
+        "ساحل",
+        "north coast egypt",
+        "sahel shamaly",
+        "el sahel el shamaly",
+        "ras el hikma",
+        "ras elhikma"
       ]
     },
     {
       "id": "maadi",
-      "name_ar": "المعادي ",
+      "name_ar": "المعادي",
       "name_en": "Maadi",
       "synonyms": [
-    "المعادي", "معادي", "المعادى", "معادى",
-    "المعادي الجديدة", "المعادي الجديده", "دجلة المعادي",
-    "سرايات المعادي", "كورنيش المعادي", "حي المعادي",
-    "maadi", "el maadi", "al maadi", "elmaadi", "new maadi",
-    "maadi degla", "degla maadi", "sarayat el maadi", "sarayat al maadi",
-    "maadi corniche", "maadi cornish", "hay el maadi"
-  ]
+        "المعادي",
+        "معادي",
+        "المعادى",
+        "معادى",
+        "المعادي الجديدة",
+        "المعادي الجديده",
+        "دجلة المعادي",
+        "سرايات المعادي",
+        "كورنيش المعادي",
+        "حي المعادي",
+        "maadi",
+        "el maadi",
+        "al maadi",
+        "elmaadi",
+        "new maadi",
+        "maadi degla",
+        "degla maadi",
+        "sarayat el maadi",
+        "sarayat al maadi",
+        "maadi corniche",
+        "maadi cornish",
+        "hay el maadi",
+        "maady",
+        "el maady"
+      ]
     }
   ]
 }

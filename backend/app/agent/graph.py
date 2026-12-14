@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+import time
+from collections.abc import Callable
+from contextvars import ContextVar
 from enum import Enum
 from typing import Any, TypedDict, get_args
 
@@ -14,9 +17,11 @@ from langgraph.types import Command
 from pydantic import BaseModel
 
 from app import contracts
+from app.agent import llm
 from app.agent.deps import AgentDeps, get_deps
 from app.agent.nodes.answer import answer_node
 from app.agent.nodes.ask import ask_node
+from app.agent.nodes.explain import explain_node, explain_turn
 from app.agent.nodes.extract import extract_node
 from app.agent.nodes.handoff import handoff_interrupt_node, handoff_node
 from app.agent.nodes.match import match_node
@@ -25,7 +30,7 @@ from app.agent.nodes.router import route_node
 from app.agent.nodes.scope import classify_message, extractor_says_off_topic, scope_node
 from app.agent.nodes.score import score_node
 from app.agent.nodes.validate import validate_node
-from app.contracts import LeadState, Mode, SourceRef
+from app.contracts import Intent, LeadState, Mode, SlotPatch, SourceRef
 from app.services.interfaces import AgentTurn
 
 
@@ -56,6 +61,10 @@ class _AgentState(TypedDict, total=False):
     ai_failure: bool
     guard_fallback: bool  # this turn's reply is a guard fallback
     fallback_streak: int  # guard fallbacks in a row (respond node)
+    ask_streak: int  # times in a row the same slot was asked (picks the wording)
+    quick_replies: list[str]  # chips under this turn's reply (area names, كاش / مقدم)
+    extract_by: str  # "rules" (no LLM call) or "llm"
+    node_ms: dict[str, float]  # time per node this turn, for the timing log line
 
 
 def checkpoint_types() -> list[tuple[str, str]]:
@@ -201,14 +210,49 @@ def _router_passthrough(state: _AgentState) -> _AgentState:
     return state
 
 
+# Time per node in the running turn. A context variable holding a dict: LangGraph
+# copies the context into worker threads, and the copy points at the same dict.
+_TURN_TIMINGS: ContextVar[dict[str, float] | None] = ContextVar("agent_turn_timings",
+                                                               default=None)
+
+
+def _timed(name: str, fn: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """Wrap a node: log its duration at INFO (node name and ms only, never user text)."""
+
+    def run(state: Any) -> Any:
+        start = time.perf_counter()
+        try:
+            return fn(state)
+        finally:
+            ms = (time.perf_counter() - start) * 1000
+            timings = _TURN_TIMINGS.get()
+            if timings is not None:
+                timings[name] = timings.get(name, 0.0) + ms
+            logger.info("agent node=%s ms=%.1f", name, ms)
+
+    return run
+
+
 def _before_extract(state: _AgentState) -> str:
-    """Obvious off-topic messages, greetings and thanks skip the LLM entirely."""
-    return "scope" if classify_message(state.get("user_text")) else "extract"
+    """Rules first, no LLM: off-topic, greetings and thanks go to scope; "يعني إيه
+    المقدم؟" goes to explain. Everything else goes to extraction."""
+    if classify_message(state.get("user_text")):
+        return "scope"
+    if explain_turn(state):
+        return "explain"
+    return "extract"
 
 
 def _after_extract(state: _AgentState) -> str:
-    """The extractor's off_topic intent ends the turn before slots or score change."""
-    return "scope" if extractor_says_off_topic(state) else "validate"
+    """The extractor's off_topic intent ends the turn before slots or score change;
+    its explain intent (a term question the rules did not catch) is answered in code."""
+    if extractor_says_off_topic(state):
+        return "scope"
+    patch = state.get("slot_patch")
+    if (isinstance(patch, SlotPatch) and patch.intent == Intent.EXPLAIN
+            and not any(v is not None for name, v in patch if name != "intent")):
+        return "explain"
+    return "validate"
 
 
 class RealAgent:
@@ -222,30 +266,37 @@ class RealAgent:
     def __init__(self, deps: AgentDeps | None = None, checkpointer: Any | None = None) -> None:
         self.deps = deps if deps is not None else get_deps()
         workflow = StateGraph(_AgentState)
-        workflow.add_node("extract", extract_node)
-        workflow.add_node("validate", validate_node)
-        workflow.add_node("score", lambda state: score_node(state, self.deps.lead_store))
+        workflow.add_node("extract", _timed("extract", extract_node))
+        workflow.add_node("validate", _timed("validate", validate_node))
+        workflow.add_node("score", _timed(
+            "score", lambda state: score_node(state, self.deps.lead_store)))
         workflow.add_node("router", _router_passthrough)
-        workflow.add_node("ask", ask_node)
-        workflow.add_node("match", lambda state: match_node(state, deps=self.deps))
-        workflow.add_node("answer", lambda state: answer_node(state, deps=self.deps))
-        workflow.add_node("respond", lambda state: respond_node(state, deps=self.deps))
-        workflow.add_node("handoff", lambda state: handoff_node(
+        workflow.add_node("ask", _timed("ask", lambda state: ask_node(state, deps=self.deps)))
+        workflow.add_node("match", _timed("match", lambda state: match_node(state, deps=self.deps)))
+        workflow.add_node("answer", _timed(
+            "answer", lambda state: answer_node(state, deps=self.deps)))
+        workflow.add_node("respond", _timed(
+            "respond", lambda state: respond_node(state, deps=self.deps)))
+        workflow.add_node("handoff", _timed("handoff", lambda state: handoff_node(
             state, lead_store=self.deps.lead_store
-        ))
+        )))
         # Keep side effects in the preceding completed node. LangGraph replays an
         # interrupted node from its beginning, so this node only waits and resumes.
         workflow.add_node("handoff_wait", lambda state: handoff_interrupt_node(
             state, lead_store=self.deps.lead_store
         ))
 
-        workflow.add_node("scope", scope_node)
+        workflow.add_node("scope", _timed("scope", scope_node))
+        workflow.add_node("explain", _timed("explain", explain_node))
 
         workflow.add_conditional_edges(START, _before_extract,
-                                       {"scope": "scope", "extract": "extract"})
+                                       {"scope": "scope", "explain": "explain",
+                                        "extract": "extract"})
         workflow.add_conditional_edges("extract", _after_extract,
-                                       {"scope": "scope", "validate": "validate"})
+                                       {"scope": "scope", "explain": "explain",
+                                        "validate": "validate"})
         workflow.add_edge("scope", END)
+        workflow.add_edge("explain", END)
         workflow.add_edge("validate", "score")
         workflow.add_edge("score", "router")
         workflow.add_conditional_edges(
@@ -296,11 +347,33 @@ class RealAgent:
             "answer_stats": None,
             "question": None,
             "ask_slot": None,
+            "quick_replies": [],
+            "extract_by": "",
             "route": "",
             "requested_listing_id": previous.get("requested_listing_id", ""),
         })
-        result = self.graph.invoke(initial, config)
+        result = self._invoke_timed(initial, config)
         return self._to_turn(result)
+
+    def _invoke_timed(self, initial: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+        """Run the graph and log one INFO line: time per node, LLM calls, total (no text)."""
+        timings: dict[str, float] = {}
+        token = _TURN_TIMINGS.set(timings)
+        start = time.perf_counter()
+        with llm.count_calls() as calls:
+            try:
+                result = self.graph.invoke(initial, config)
+            finally:
+                _TURN_TIMINGS.reset(token)
+        total_ms = (time.perf_counter() - start) * 1000
+        result = dict(result)
+        result["node_ms"] = {name: round(ms, 1) for name, ms in timings.items()}
+        logger.info(
+            "agent turn: route=%s extract=%s llm_calls=%d total_ms=%.1f nodes=%s",
+            result.get("route") or "-", result.get("extract_by") or "-", calls.count,
+            total_ms, ",".join(f"{n}:{ms:.0f}" for n, ms in timings.items()),
+        )
+        return result
 
     def resume_after_takeover(self, conversation_id: str, broker_id: str) -> AgentTurn:
         """Resume the pending interrupt with broker identity and stop AI replies."""
@@ -349,6 +422,7 @@ class RealAgent:
         turn.reply_text = str(state.get("reply_text", ""))
         turn.card_listing_ids = list(state.get("card_listing_ids", []))
         turn.sources = list(state.get("sources") or []) or None
+        turn.quick_replies = list(state.get("quick_replies") or []) or None
         turn.lead_state = lead_state
         turn.mode = lead_state.mode
         return turn

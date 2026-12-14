@@ -29,6 +29,7 @@ const SLOT_LABEL: Record<string, string> = {
   areas: "المنطقة",
   down_payment_available_egp: "المقدم المتاح",
   monthly_capacity_egp: "القسط الشهري",
+  budget_total_egp: "الميزانية الكلية",
   timeline: "التوقيت",
   purpose: "الغرض",
   bedrooms_min: "عدد الغرف",
@@ -282,6 +283,7 @@ export default function LeadDetailClient() {
                       ["المنطقة", c?.areas ? c.areas.map(areaLabel).join("، ") : UNKNOWN],
                       ["المقدم المتاح", formatEgp(c?.down_payment_available_egp)],
                       ["القسط الشهري", formatEgp(c?.monthly_capacity_egp)],
+                      ["الميزانية الكلية (كاش)", formatEgp(c?.budget_total_egp)],
                       ["التوقيت", c?.timeline ? TIMELINE_LABEL[c.timeline] : UNKNOWN],
                       ["الغرض", c?.purpose ? PURPOSE_LABEL[c.purpose] : UNKNOWN],
                     ] as [string, string][]

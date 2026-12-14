@@ -117,6 +117,8 @@ class AgentTurn:
     card_listing_ids: list[str]
     # contracts-v2.1: chips for a RAG answer; None when the reply used no sources.
     sources: list[SourceRef] | None = None
+    # contracts-v2.4: quick-reply chips for this reply; None = no chips.
+    quick_replies: list[str] | None = None
     mode: Mode
     lead_state: LeadState
 
